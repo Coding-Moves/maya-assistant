@@ -94,16 +94,18 @@ function relevantAudience(audience: AcademicAudience): boolean {
 }
 
 export function notificationCandidates(limit = 10): AcademicEvent[] {
-  const query = db.prepare<[string, number, number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
+  const query = db.prepare<[string, string, number, number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
     published_at AS publishedAt, effective_at AS effectiveAt, due_at AS dueAt, observed_at AS observedAt, verification, state, revision_hash AS revisionHash
     FROM academic_events e WHERE state = 'active' AND verification = 'verified' AND (e.due_at IS NULL OR e.due_at > ?)
+    AND (e.effective_at IS NULL OR e.effective_at >= ?)
     AND NOT EXISTS (SELECT 1 FROM academic_event_notifications n WHERE n.event_id=e.id AND n.revision_hash=e.revision_hash)
     AND (e.category IN ('fee','registration','exam','assignment','quiz') OR COALESCE((SELECT enabled FROM academic_event_preferences p WHERE p.category=e.category), 0) = 1)
     ORDER BY e.due_at IS NULL, e.due_at, e.id LIMIT ? OFFSET ?`);
   const selected: AcademicEvent[] = [];
   const batchSize = 50;
   for (let offset = 0; selected.length < limit; offset += batchSize) {
-    const batch = query.all(now(), batchSize, offset);
+    const currentTime = now();
+    const batch = query.all(currentTime, currentTime, batchSize, offset);
     if (batch.length === 0) break;
     for (const { audienceJson, ...event } of batch) {
       if (relevantAudience(parseAudience(audienceJson))) selected.push({ ...event, audience: parseAudience(audienceJson) });
