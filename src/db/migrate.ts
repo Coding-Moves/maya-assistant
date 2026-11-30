@@ -6,7 +6,7 @@ const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 export function migrate(): void {
   db.transaction(() => {
     const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > 4) throw new Error(`Database schema version ${version} is newer than this Maya build`);
+    if (version > 6) throw new Error(`Database schema version ${version} is newer than this Maya build`);
     const hadMessageFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").get());
     const hadOwnerDialogueFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'owner_dialogue_fts'").get());
     db.exec(schema);
@@ -24,6 +24,10 @@ export function migrate(): void {
     if (dialogueColumns.length > 0 && !dialogueColumns.some(({ name }) => name === 'answer_ref')) {
       db.exec('ALTER TABLE owner_dialogue ADD COLUMN answer_ref TEXT');
     }
-    if (version < 4) db.pragma('user_version = 4');
+    const eventColumns = db.prepare('PRAGMA table_info(academic_events)').all() as { name: string }[];
+    if (eventColumns.length > 0 && !eventColumns.some(({ name }) => name === 'audience_json')) {
+      db.exec("ALTER TABLE academic_events ADD COLUMN audience_json TEXT NOT NULL DEFAULT '{}'");
+    }
+    if (version < 6) db.pragma('user_version = 6');
   })();
 }

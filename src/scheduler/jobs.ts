@@ -17,6 +17,7 @@ import { sendDueOwnerReminders } from '../features/owner-reminders.js';
 import { expirePastDueTasks } from '../db/repos/tasks.js';
 import { cleanupDialogue } from '../features/context.js';
 import { pruneInactiveMediaJobs } from '../db/repos/media.js';
+import { sendAcademicEventNotifications } from '../features/academic-events.js';
 
 export type JobName = 'morning' | 'evening' | 'weekly';
 export type JobResult = 'sent' | 'not-sent' | 'busy' | 'failed';
@@ -44,7 +45,8 @@ export async function runJob(name: JobName): Promise<JobResult> {
     const sent =
       name === 'weekly' ? await runWeeklyPlan() : await runDigest(name);
     const calendarSent = name === 'morning' ? await remindImportantCalendarEvents() : false;
-    return sent || calendarSent ? 'sent' : 'not-sent';
+    const academicSent = await sendAcademicEventNotifications();
+    return sent || calendarSent || academicSent > 0 ? 'sent' : 'not-sent';
   } catch (error) {
     logger.error(
       { job: name, errorType: error instanceof Error ? error.name : 'unknown' },
