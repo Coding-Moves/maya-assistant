@@ -2,6 +2,7 @@ import { config } from '../config/env.js';
 import { db } from '../db/client.js';
 import { universityCheckingPaused } from '../db/repos/source-controls.js';
 import { syncNfcAssignments } from '../features/nfc.js';
+import { syncNfcPublicNews } from '../features/nfc-public-news.js';
 import { syncVuClassicTodo } from '../features/vu.js';
 import { syncVuAcademicCalendar } from '../features/vu-calendar.js';
 import { UniversityPluginRegistry, type AcademicCapability, type CapabilityStatus, type UniversityPlugin, type UniversitySyncResult } from './plugin.js';
@@ -12,6 +13,12 @@ function vuSourceLabel(): string {
   if (config.VU_LMS_SYNC && config.VU_PUBLIC_CALENDAR_SYNC) return 'VU Classic To Do and the public Academic Calendar';
   if (config.VU_PUBLIC_CALENDAR_SYNC) return "VU's public Academic Calendar";
   return 'VU Classic To Do';
+}
+
+function nfcSourceLabel(): string {
+  if (config.NFC_CMS_SYNC && config.NFC_PUBLIC_NEWS_SYNC) return 'NFC CMS and NFC-IET public News';
+  if (config.NFC_PUBLIC_NEWS_SYNC) return 'NFC-IET public News';
+  return 'NFC CMS';
 }
 
 const vuPlugin: UniversityPlugin = {
@@ -48,27 +55,44 @@ const vuPlugin: UniversityPlugin = {
 
 const nfcPlugin: UniversityPlugin = {
   id: 'nfc-iet', version: '1.0.0', displayName: 'NFC Institute of Engineering and Technology', institutions: ['NFC-IET'],
-  capabilities: ['assignments'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
+  capabilities: ['assignments', 'exams', 'scholarships'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
   compatibility: { core: '^0.1.0' },
   configuration: [
     { key: 'NFC_CMS_SYNC', required: false, secret: false, description: 'Enable scheduled read-only checks' },
+    { key: 'NFC_PUBLIC_NEWS_SYNC', required: false, secret: false, description: 'Enable public News checks (no account needed)' },
     { key: 'NFC_STUDENT_ID_SECRET_OCID', required: true, secret: true, description: 'Reference to the student ID secret' },
     { key: 'NFC_PASSWORD_SECRET_OCID', required: true, secret: true, description: 'Reference to the password secret' },
   ],
-  isEnabled: () => config.NFC_CMS_SYNC,
-  schedule: { cron: config.NFC_SYNC_CRON, jobName: 'maya-nfc-assignments' },
-  sync: syncNfcAssignments,
+  isEnabled: () => config.NFC_CMS_SYNC || config.NFC_PUBLIC_NEWS_SYNC,
+  schedule: { cron: config.NFC_SYNC_CRON, jobName: 'maya-nfc-academic-sync' },
+  sync: async () => {
+    const totals: UniversitySyncResult = { created: 0, updated: 0, unchanged: 0, statusChanged: 0, deadlineChanged: 0, missing: 0 };
+    if (config.NFC_CMS_SYNC) {
+      const result = await syncNfcAssignments();
+      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+      totals.statusChanged! += result.statusChanged; totals.deadlineChanged! += result.deadlineChanged; totals.missing! += result.missing;
+    }
+    if (config.NFC_PUBLIC_NEWS_SYNC) {
+      const result = await syncNfcPublicNews();
+      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+    }
+    return totals;
+  },
   syncNotice: (result) => {
     if (result.skipped || (!result.created && !result.statusChanged && !result.deadlineChanged && !result.missing)) return null;
+    if (!config.NFC_CMS_SYNC) {
+      const parts = [result.created ? `${result.created} new` : '', result.updated ? `${result.updated} updated` : ''].filter(Boolean).join(' and ');
+      return `I checked ${nfcSourceLabel()} and found ${parts} academic item${result.created + result.updated === 1 ? '' : 's'}. I’ve saved the important dates for you.`;
+    }
     const changes = [
-      result.created ? `${result.created} new assignment${result.created === 1 ? '' : 's'}` : '',
+      result.created ? `${result.created} new academic item${result.created === 1 ? '' : 's'}` : '',
       result.statusChanged ? `${result.statusChanged} status change${result.statusChanged === 1 ? '' : 's'}` : '',
       result.deadlineChanged ? `${result.deadlineChanged} deadline change${result.deadlineChanged === 1 ? '' : 's'}` : '',
       result.missing ? `${result.missing} item${result.missing === 1 ? '' : 's'} no longer listed` : '',
     ].filter(Boolean).join(', ');
-    return `I checked NFC CMS and found ${changes}. I kept missing items unresolved, so nothing was marked complete without portal evidence.`;
+    return `I checked ${nfcSourceLabel()} and found ${changes}. I kept missing CMS items unresolved, so nothing was marked complete without portal evidence.`;
   },
-  syncFailureNotice: 'I couldn’t update your NFC assignment deadlines today. I have not attempted any upload; I’ll try again at the next scheduled check.',
+  syncFailureNotice: `I couldn’t update ${nfcSourceLabel()} today. I have not attempted any upload; I’ll try again at the next scheduled check.`,
 };
 
 universityPlugins.register(vuPlugin);
@@ -89,8 +113,11 @@ export async function stopInstalledUniversityPlugin(id: string): Promise<void> {
 /** Maps existing source health into the neutral contract without exposing credentials. */
 export function installedCapability(pluginId: 'vu' | 'nfc-iet', capability: AcademicCapability): CapabilityStatus {
   const publicVuCapability = capability === 'academic-calendar' || capability === 'results' || capability === 'scholarships';
-  const source = pluginId === 'vu' ? (publicVuCapability ? 'vu-academic-calendar' : 'vu-classic-todo') : 'nfc-cms';
-  const enabled = pluginId === 'vu' ? (publicVuCapability ? config.VU_PUBLIC_CALENDAR_SYNC : config.VU_LMS_SYNC) : config.NFC_CMS_SYNC;
+  const publicNfcCapability = capability === 'exams' || capability === 'scholarships';
+  const source = pluginId === 'vu' ? (publicVuCapability ? 'vu-academic-calendar' : 'vu-classic-todo')
+    : publicNfcCapability ? 'nfc-public-news' : 'nfc-cms';
+  const enabled = pluginId === 'vu' ? (publicVuCapability ? config.VU_PUBLIC_CALENDAR_SYNC : config.VU_LMS_SYNC)
+    : publicNfcCapability ? config.NFC_PUBLIC_NEWS_SYNC : config.NFC_CMS_SYNC;
   if (!universityPlugins.plugin(pluginId)?.capabilities.includes(capability)) return universityPlugins.capability(pluginId, capability);
   if (!enabled) return { capability, state: 'disabled', lastSuccessAt: null, lastFailureAt: null, limitation: 'Module is disabled' };
   if (universityCheckingPaused(source)) return { capability, state: 'paused', lastSuccessAt: null, lastFailureAt: null, limitation: 'Owner paused checking' };
@@ -103,6 +130,8 @@ export function installedCapability(pluginId: 'vu' | 'nfc-iet', capability: Acad
     ? 'Public result-announcement dates only; individual marks stay private'
     : pluginId === 'vu' && capability === 'scholarships'
       ? 'Public scholarship dates only; Maya cannot submit an application'
+      : pluginId === 'nfc-iet' && capability === 'scholarships'
+        ? 'Public scholarship notices only; Maya cannot submit an application'
       : null;
   return { capability, state: 'available', lastSuccessAt: state.success, lastFailureAt: state.failure, limitation };
 }

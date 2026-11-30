@@ -62,7 +62,7 @@ const groupArg = z.object({ group: z.string().trim().min(1).max(120) }).strict()
 const universityArg = z.object({ university: z.enum(['nfc', 'vu', 'both']), enabled: z.boolean() }).strict();
 
 function selectedUniversities(university: z.output<typeof universityArg>['university']): UniversitySource[] {
-  return university === 'nfc' ? ['nfc-cms'] : university === 'vu'
+  return university === 'nfc' ? ['nfc-cms', 'nfc-public-news'] : university === 'vu'
     ? ['vu-classic-todo', 'vu-academic-calendar'] : ['nfc-cms', 'vu-classic-todo', 'vu-academic-calendar'];
 }
 
