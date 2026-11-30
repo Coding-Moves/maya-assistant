@@ -17,7 +17,8 @@ test('daily NFC check uses the timezone, does not overlap, and stops cleanly', a
   let runs = 0;
   let finish;
   const stop = startJobs({
-    nfc: async () => {
+    universitySync: async (pluginId) => {
+      assert.equal(pluginId, 'nfc-iet');
       runs++;
       return new Promise((resolve) => { finish = resolve; });
     },

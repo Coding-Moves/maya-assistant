@@ -15,6 +15,22 @@ export interface CapabilityStatus {
   limitation: string | null;
 }
 
+/** A provider-neutral result from one read-only academic source check. */
+export interface UniversitySyncResult {
+  created: number;
+  updated: number;
+  unchanged: number;
+  skipped?: boolean;
+  statusChanged?: number;
+  deadlineChanged?: number;
+  missing?: number;
+}
+
+export interface UniversityPluginSchedule {
+  cron: string;
+  jobName: string;
+}
+
 export interface UniversityPlugin {
   id: string;
   version: string;
@@ -24,6 +40,11 @@ export interface UniversityPlugin {
   configure(): Promise<void> | void;
   start(): Promise<void>;
   stop(): Promise<void>;
+  isEnabled(): boolean;
+  schedule: UniversityPluginSchedule;
+  sync(): Promise<UniversitySyncResult>;
+  syncNotice(result: UniversitySyncResult): string | null;
+  syncFailureNotice: string;
 }
 
 function checkedId(id: string): string {
@@ -62,4 +83,10 @@ export class UniversityPluginRegistry {
   }
   async start(id: string): Promise<void> { const plugin = this.plugin(id); if (!plugin) throw new Error(`Unknown plugin ${id}`); await plugin.configure(); await plugin.start(); }
   async stop(id: string): Promise<void> { const plugin = this.plugin(id); if (!plugin) throw new Error(`Unknown plugin ${id}`); await plugin.stop(); }
+  async sync(id: string): Promise<UniversitySyncResult> {
+    const plugin = this.plugin(id);
+    if (!plugin) throw new Error(`Unknown plugin ${id}`);
+    await plugin.configure();
+    return plugin.sync();
+  }
 }

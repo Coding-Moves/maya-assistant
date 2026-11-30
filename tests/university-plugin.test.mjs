@@ -6,27 +6,36 @@ process.env.DATABASE_PATH = ':memory:';
 
 const { UniversityPluginRegistry } = await import('../src/universities/plugin.ts');
 const { universityPlugins } = await import('../src/universities/builtins.ts');
+const { startJobs } = await import('../src/scheduler/jobs.ts');
 
 test('registry isolates plugin capability state and lifecycle', async () => {
   const calls = [];
   const registry = new UniversityPluginRegistry();
   registry.register({ id: 'test-university', version: '1.0.0', displayName: 'Test University',
     institutions: ['TEST'], capabilities: ['assignments'], configure: () => calls.push('configure'),
-    start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); } });
+    start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
+    isEnabled: () => true, schedule: { cron: '0 1 * * *', jobName: 'maya-test-university' },
+    sync: async () => ({ created: 1, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable' });
   assert.equal(registry.capability('test-university', 'results').state, 'unsupported');
   registry.setCapability('test-university', { capability: 'assignments', state: 'paused',
     lastSuccessAt: null, lastFailureAt: null, limitation: 'Owner paused checking' });
   assert.equal(registry.capability('test-university', 'assignments').state, 'paused');
   await registry.start('test-university');
+  assert.deepEqual(await registry.sync('test-university'), { created: 1, updated: 0, unchanged: 0 });
+  registry.setCapability('test-university', { capability: 'assignments', state: 'available',
+    lastSuccessAt: '2026-11-30T00:00:00.000Z', lastFailureAt: null, limitation: null });
+  assert.equal(registry.capability('test-university', 'assignments').state, 'available');
   await registry.stop('test-university');
-  assert.deepEqual(calls, ['configure', 'start', 'stop']);
+  assert.deepEqual(calls, ['configure', 'start', 'configure', 'stop']);
 });
 
 test('registry rejects duplicate IDs and unsupported state updates', () => {
   const registry = new UniversityPluginRegistry();
   const plugin = { id: 'test-university', version: '1.0.0', displayName: 'Test University',
     institutions: ['TEST'], capabilities: ['quizzes'], configure: () => undefined,
-    start: async () => undefined, stop: async () => undefined };
+    start: async () => undefined, stop: async () => undefined, isEnabled: () => true,
+    schedule: { cron: '0 1 * * *', jobName: 'maya-test-university' },
+    sync: async () => ({ created: 0, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable' };
   registry.register(plugin);
   assert.throws(() => registry.register(plugin), /already registered/);
   assert.throws(() => registry.setCapability('test-university', { capability: 'fees', state: 'available', lastSuccessAt: null, lastFailureAt: null, limitation: null }), /does not support/);
@@ -35,4 +44,28 @@ test('registry rejects duplicate IDs and unsupported state updates', () => {
 test('built-in manifests expose only their declared capabilities', () => {
   assert.deepEqual(universityPlugins.plugin('vu').capabilities, ['assignments', 'quizzes']);
   assert.equal(universityPlugins.capability('nfc-iet', 'results').state, 'unsupported');
+});
+
+test('scheduler can run a third university plugin without core changes', async () => {
+  const registrations = [];
+  const plugin = {
+    id: 'third-university', version: '1.0.0', displayName: 'Third University', institutions: ['THIRD'],
+    capabilities: ['assignments'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
+    isEnabled: () => true, schedule: { cron: '15 8 * * *', jobName: 'maya-third-university' },
+    sync: async () => ({ created: 0, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable',
+  };
+  let ran = 0;
+  const stop = startJobs({
+    enabledUniversityPlugins: () => [plugin],
+    universitySync: async (id) => { assert.equal(id, 'third-university'); ran++; return { created: 0, updated: 0, unchanged: 0 }; },
+    schedule: (expression, callback, options) => { registrations.push({ expression, callback, options }); return { stop: () => undefined }; },
+    every: () => 1,
+    clear: () => undefined,
+  });
+  const registration = registrations.find(({ options }) => options.name === 'maya-third-university');
+  assert.equal(registration.expression, '15 8 * * *');
+  registration.callback();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(ran, 1);
+  await stop();
 });
