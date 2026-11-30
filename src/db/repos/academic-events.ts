@@ -36,7 +36,7 @@ function syncActionableTask(input: AcademicEventInput): void {
     return;
   }
   db.prepare(`UPDATE tasks SET type=?, title=?, details=?, reminded_evening=CASE WHEN due_at IS NOT ? THEN 0 ELSE reminded_evening END,
-    reminded_morning=CASE WHEN due_at IS NOT ? THEN 0 ELSE reminded_morning END, due_at=?, updated_at=? WHERE id=? AND status='open'`)
+    reminded_morning=CASE WHEN due_at IS NOT ? THEN 0 ELSE reminded_morning END, due_at=?, status=CASE WHEN status='cancelled' THEN 'open' ELSE status END, updated_at=? WHERE id=? AND status IN ('open', 'cancelled')`)
     .run(taskType(input.category), input.title.slice(0, 500), input.details?.slice(0, 8000) ?? null, dueAt, dueAt, dueAt, now(), existing.taskId);
 }
 
@@ -93,13 +93,24 @@ function relevant(event: AcademicEvent): boolean {
 }
 
 export function notificationCandidates(limit = 10): AcademicEvent[] {
-  const events = db.prepare<[number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
+  const query = db.prepare<[number, number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
     published_at AS publishedAt, effective_at AS effectiveAt, due_at AS dueAt, observed_at AS observedAt, verification, state, revision_hash AS revisionHash
     FROM academic_events e WHERE state = 'active' AND verification = 'verified'
     AND NOT EXISTS (SELECT 1 FROM academic_event_notifications n WHERE n.event_id=e.id AND n.revision_hash=e.revision_hash)
     AND (e.category IN ('fee','registration','exam','assignment','quiz') OR COALESCE((SELECT enabled FROM academic_event_preferences p WHERE p.category=e.category), 0) = 1)
-    ORDER BY e.due_at IS NULL, e.due_at, e.id LIMIT ?`).all(limit * 4);
-  return events.map(({ audienceJson, ...event }) => ({ ...event, audience: parseAudience(audienceJson) })).filter(relevant).slice(0, limit);
+    ORDER BY e.due_at IS NULL, e.due_at, e.id LIMIT ? OFFSET ?`);
+  const selected: AcademicEvent[] = [];
+  const batchSize = 50;
+  for (let offset = 0; selected.length < limit; offset += batchSize) {
+    const batch = query.all(batchSize, offset);
+    if (batch.length === 0) break;
+    for (const { audienceJson, ...event } of batch) {
+      if (relevant({ ...event, audience: parseAudience(audienceJson) })) selected.push({ ...event, audience: parseAudience(audienceJson) });
+      if (selected.length === limit) break;
+    }
+    if (batch.length < batchSize) break;
+  }
+  return selected;
 }
 export function markAcademicEventNotified(event: AcademicEvent): boolean {
   return db.prepare('INSERT OR IGNORE INTO academic_event_notifications (event_id, revision_hash, sent_at) VALUES (?, ?, ?)').run(event.id, event.revisionHash, now()).changes === 1;

@@ -46,6 +46,12 @@ test('audience relevance filters notices by the configured academic profile', ()
   assert.equal(notificationCandidates().some(({ title }) => title === 'Civil exam'), false);
 });
 
+test('irrelevant events cannot starve a later relevant notification', () => {
+  for (let index = 0; index < 55; index++) upsertAcademicEvent({ source: 'test', externalId: `irrelevant-${index}`, category: 'exam', title: `Civil event ${index}`, observedAt, verification: 'verified', audience: { programs: ['Civil'] } });
+  upsertAcademicEvent({ source: 'test', externalId: 'later-relevant', category: 'exam', title: 'Later BS AI event', observedAt, verification: 'verified', audience: { programs: ['BS AI'] } });
+  assert.equal(notificationCandidates(100).some(({ title }) => title === 'Later BS AI event'), true);
+});
+
 test('verified actionable events create, revise, and cancel a linked task', () => {
   const event = { source: 'test', externalId: 'registration-1', category: 'registration', title: 'Spring registration', dueAt: '2026-12-10T00:00:00.000Z', observedAt, verification: 'verified' };
   upsertAcademicEvent(event);
@@ -54,4 +60,6 @@ test('verified actionable events create, revise, and cancel a linked task', () =
   assert.equal(openTasks().some(({ title, dueAt }) => title === 'Spring registration extended' && dueAt === '2026-12-12T00:00:00.000Z'), true);
   upsertAcademicEvent({ ...event, title: 'Spring registration extended', dueAt: '2026-12-12T00:00:00.000Z', state: 'cancelled' });
   assert.equal(openTasks().some(({ title }) => title === 'Spring registration extended'), false);
+  upsertAcademicEvent({ ...event, title: 'Spring registration reopened', dueAt: '2026-12-15T00:00:00.000Z' });
+  assert.equal(openTasks().some(({ title }) => title === 'Spring registration reopened'), true);
 });
