@@ -1,0 +1,65 @@
+/** Stable, provider-neutral academic integration contract. */
+export type AcademicCapability =
+  | 'assignments' | 'quizzes' | 'exams' | 'academic-calendar' | 'results'
+  | 'fees' | 'scholarships' | 'announcements' | 'timetable' | 'portal-actions';
+
+export type CapabilityState =
+  | 'unsupported' | 'disabled' | 'needs-configuration' | 'unauthenticated'
+  | 'available' | 'stale' | 'paused' | 'failed';
+
+export interface CapabilityStatus {
+  capability: AcademicCapability;
+  state: CapabilityState;
+  lastSuccessAt: string | null;
+  lastFailureAt: string | null;
+  limitation: string | null;
+}
+
+export interface UniversityPlugin {
+  id: string;
+  version: string;
+  displayName: string;
+  institutions: readonly string[];
+  capabilities: readonly AcademicCapability[];
+  configure(): Promise<void> | void;
+  start(): Promise<void>;
+  stop(): Promise<void>;
+}
+
+function checkedId(id: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{1,62}$/u.test(id)) throw new Error('Plugin ID must be lowercase kebab-case');
+  return id;
+}
+
+/** Registry deliberately has no credential values: each plugin resolves its own secret references. */
+export class UniversityPluginRegistry {
+  readonly #plugins = new Map<string, UniversityPlugin>();
+  readonly #states = new Map<string, Map<AcademicCapability, CapabilityStatus>>();
+
+  register(plugin: UniversityPlugin): void {
+    const id = checkedId(plugin.id);
+    if (!/^\d+\.\d+\.\d+$/u.test(plugin.version)) throw new Error('Plugin version must be semantic versioning');
+    if (!plugin.displayName.trim() || plugin.institutions.length === 0 || plugin.capabilities.length === 0)
+      throw new Error('Plugin identity and capabilities are required');
+    if (this.#plugins.has(id)) throw new Error(`Plugin ${id} is already registered`);
+    this.#plugins.set(id, plugin);
+    this.#states.set(id, new Map(plugin.capabilities.map((capability) => [capability, {
+      capability, state: 'disabled', lastSuccessAt: null, lastFailureAt: null, limitation: null,
+    }])));
+  }
+
+  plugin(id: string): UniversityPlugin | undefined { return this.#plugins.get(id); }
+  plugins(): UniversityPlugin[] { return [...this.#plugins.values()]; }
+  capability(id: string, capability: AcademicCapability): CapabilityStatus {
+    const status = this.#states.get(id)?.get(capability);
+    if (!status) return { capability, state: 'unsupported', lastSuccessAt: null, lastFailureAt: null, limitation: null };
+    return { ...status };
+  }
+  setCapability(id: string, status: CapabilityStatus): void {
+    const capabilities = this.#states.get(id);
+    if (!capabilities?.has(status.capability)) throw new Error(`Plugin ${id} does not support ${status.capability}`);
+    capabilities.set(status.capability, { ...status });
+  }
+  async start(id: string): Promise<void> { const plugin = this.plugin(id); if (!plugin) throw new Error(`Unknown plugin ${id}`); await plugin.configure(); await plugin.start(); }
+  async stop(id: string): Promise<void> { const plugin = this.plugin(id); if (!plugin) throw new Error(`Unknown plugin ${id}`); await plugin.stop(); }
+}
