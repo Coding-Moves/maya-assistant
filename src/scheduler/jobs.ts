@@ -7,7 +7,7 @@ import { remindImportantCalendarEvents } from '../features/calendar-reminders.js
 import { extractOnce } from '../features/extract.js';
 import { processPendingMedia } from '../features/media.js';
 import { runWeeklyPlan } from '../features/weeklyPlan.js';
-import { enabledUniversityPlugins, syncInstalledUniversityPlugin } from '../universities/builtins.js';
+import { enabledUniversityPlugins, stopInstalledUniversityPlugin, syncInstalledUniversityPlugin } from '../universities/builtins.js';
 import type { UniversityPlugin, UniversitySyncResult } from '../universities/plugin.js';
 import { sendToOwner } from '../channels/whatsapp/send.js';
 import { logger } from '../utils/logger.js';
@@ -29,6 +29,7 @@ interface JobDependencies {
   calendar: typeof syncCalendarOnce;
   calendarRead: typeof syncUpcomingCalendarEvents;
   universitySync: (id: string) => Promise<UniversitySyncResult>;
+  universityStop: (id: string) => Promise<void>;
   enabledUniversityPlugins: () => UniversityPlugin[];
   schedule: typeof cron.schedule;
   every: typeof setInterval;
@@ -64,6 +65,7 @@ export function startJobs(
   const calendar = dependencies.calendar ?? syncCalendarOnce;
   const calendarRead = dependencies.calendarRead ?? syncUpcomingCalendarEvents;
   const universitySync = dependencies.universitySync ?? syncInstalledUniversityPlugin;
+  const universityStop = dependencies.universityStop ?? stopInstalledUniversityPlugin;
   const enabledPlugins = dependencies.enabledUniversityPlugins ?? enabledUniversityPlugins;
   const schedule = dependencies.schedule ?? cron.schedule;
   const every = dependencies.every ?? setInterval;
@@ -185,7 +187,8 @@ export function startJobs(
       name: 'maya-owner-reminders',
     })] : []),
   ];
-  for (const plugin of enabledPlugins()) {
+  const scheduledUniversityPlugins = enabledPlugins();
+  for (const plugin of scheduledUniversityPlugins) {
     jobs.push(schedule(plugin.schedule.cron, () => {
       if (!stopping) track(runUniversityPlugin(plugin));
     }, {
@@ -208,6 +211,13 @@ export function startJobs(
       clear(extractionTimer);
       await Promise.all(jobs.map((job) => job.stop()));
       await Promise.allSettled(pending);
+      await Promise.all(scheduledUniversityPlugins.map(async (plugin) => {
+        try {
+          await universityStop(plugin.id);
+        } catch (error) {
+          logger.error({ plugin: plugin.id, errorType: error instanceof Error ? error.name : 'unknown' }, 'University plugin shutdown failed');
+        }
+      }));
     })();
     return stopWork;
   };

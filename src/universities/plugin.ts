@@ -84,6 +84,7 @@ function checkedId(id: string): string {
 export class UniversityPluginRegistry {
   readonly #plugins = new Map<string, UniversityPlugin>();
   readonly #states = new Map<string, Map<AcademicCapability, CapabilityStatus>>();
+  readonly #started = new Set<string>();
 
   register(plugin: UniversityPlugin): void {
     const id = checkedId(plugin.id);
@@ -109,12 +110,24 @@ export class UniversityPluginRegistry {
     if (!capabilities?.has(status.capability)) throw new Error(`Plugin ${id} does not support ${status.capability}`);
     capabilities.set(status.capability, { ...status });
   }
-  async start(id: string): Promise<void> { const plugin = this.plugin(id); if (!plugin) throw new Error(`Unknown plugin ${id}`); await plugin.configure(); await plugin.start(); }
-  async stop(id: string): Promise<void> { const plugin = this.plugin(id); if (!plugin) throw new Error(`Unknown plugin ${id}`); await plugin.stop(); }
+  async start(id: string): Promise<void> {
+    const plugin = this.plugin(id);
+    if (!plugin) throw new Error(`Unknown plugin ${id}`);
+    if (this.#started.has(id)) return;
+    await plugin.configure();
+    await plugin.start();
+    this.#started.add(id);
+  }
+  async stop(id: string): Promise<void> {
+    const plugin = this.plugin(id);
+    if (!plugin) throw new Error(`Unknown plugin ${id}`);
+    if (!this.#started.delete(id)) return;
+    await plugin.stop();
+  }
   async sync(id: string): Promise<UniversitySyncResult> {
     const plugin = this.plugin(id);
     if (!plugin) throw new Error(`Unknown plugin ${id}`);
-    await plugin.configure();
+    await this.start(id);
     return plugin.sync();
   }
 }

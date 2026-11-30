@@ -36,7 +36,7 @@ test('registry isolates plugin capability state and lifecycle', async () => {
     lastSuccessAt: null, lastFailureAt: '2026-11-30T00:00:00.000Z', limitation: 'Portal error' });
   assert.equal(registry.capability('test-university', 'assignments').state, 'failed');
   await registry.stop('test-university');
-  assert.deepEqual(calls, ['configure', 'start', 'configure', 'stop']);
+  assert.deepEqual(calls, ['configure', 'start', 'stop']);
 });
 
 test('registry rejects duplicate IDs and unsupported state updates', () => {
@@ -50,6 +50,19 @@ test('registry rejects duplicate IDs and unsupported state updates', () => {
   registry.register(plugin);
   assert.throws(() => registry.register(plugin), /already registered/);
   assert.throws(() => registry.setCapability('test-university', { capability: 'fees', state: 'available', lastSuccessAt: null, lastFailureAt: null, limitation: null }), /does not support/);
+});
+
+test('registry propagates a plugin sync error and still shuts its lifecycle down', async () => {
+  const calls = [];
+  const registry = new UniversityPluginRegistry();
+  registry.register({ id: 'failing-university', version: '1.0.0', displayName: 'Failing University',
+    institutions: ['FAIL'], capabilities: ['assignments'], compatibility: { core: '^0.1.0' }, configuration: [],
+    configure: () => calls.push('configure'), start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
+    isEnabled: () => true, schedule: { cron: '0 1 * * *', jobName: 'maya-failing-university' },
+    sync: async () => { throw new Error('portal unavailable'); }, syncNotice: () => null, syncFailureNotice: 'Unavailable' });
+  await assert.rejects(registry.sync('failing-university'), /portal unavailable/);
+  await registry.stop('failing-university');
+  assert.deepEqual(calls, ['configure', 'start', 'stop']);
 });
 
 test('built-in manifests expose only their declared capabilities', () => {
@@ -67,9 +80,11 @@ test('scheduler can run a third university plugin without core changes', async (
     sync: async () => ({ created: 0, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable',
   };
   let ran = 0;
+  let stopped = 0;
   const stop = startJobs({
     enabledUniversityPlugins: () => [plugin],
     universitySync: async (id) => { assert.equal(id, 'third-university'); ran++; return { created: 0, updated: 0, unchanged: 0 }; },
+    universityStop: async (id) => { assert.equal(id, 'third-university'); stopped++; },
     schedule: (expression, callback, options) => { registrations.push({ expression, callback, options }); return { stop: () => undefined }; },
     every: () => 1,
     clear: () => undefined,
@@ -80,4 +95,5 @@ test('scheduler can run a third university plugin without core changes', async (
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(ran, 1);
   await stop();
+  assert.equal(stopped, 1);
 });

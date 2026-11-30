@@ -63,6 +63,10 @@ export async function syncInstalledUniversityPlugin(id: string): Promise<Univers
   return universityPlugins.sync(id);
 }
 
+export async function stopInstalledUniversityPlugin(id: string): Promise<void> {
+  await universityPlugins.stop(id);
+}
+
 /** Maps existing source health into the neutral contract without exposing credentials. */
 export function installedCapability(pluginId: 'vu' | 'nfc-iet', capability: AcademicCapability): CapabilityStatus {
   const source = pluginId === 'vu' ? 'vu-classic-todo' : 'nfc-cms';
