@@ -16,6 +16,7 @@ const { getRuntimeSetting } = await import('../src/config/runtime.ts');
 const { rememberGroup } = await import('../src/db/repos/groups.ts');
 const { getGroupPolicy } = await import('../src/db/repos/group-policies.ts');
 const { universityCheckingPaused } = await import('../src/db/repos/source-controls.ts');
+const { academicEventPreferenceEnabled } = await import('../src/db/repos/academic-events.ts');
 const { listOwnerReminders } = await import('../src/db/repos/owner-reminders.ts');
 const { sendDueOwnerReminders } = await import('../src/features/owner-reminders.ts');
 const { handleOwnerText } = await import('../src/features/commands.ts');
@@ -114,7 +115,21 @@ test('university deadline checks need confirmation and can pause NFC without los
   assert.equal(universityCheckingPaused('nfc-cms'), false);
   assert.match(handleOwnerControlConfirmation('yes, pause NFC checking', 'request-nfc-pause-confirm', owner), /paused/i);
   assert.equal(universityCheckingPaused('nfc-cms'), true);
+  assert.equal(universityCheckingPaused('nfc-public-news'), true);
   assert.equal(universityCheckingPaused('vu-classic-todo'), false);
+  assert.match(await runOwnerAgent('Pause both university checks', 'request-both-pause', owner,
+    async () => call('set_university_checking', { university: 'both', enabled: false })), /confirm/i);
+  assert.match(handleOwnerControlConfirmation('yes, pause both universities', 'request-both-pause-confirm', owner), /paused/i);
+  assert.equal(universityCheckingPaused('vu-academic-calendar'), true);
+});
+
+test('routine academic notifications are owner-confirmed and voice/text control requests are recognized', async () => {
+  assert.equal(isOwnerControlRequest('Turn scholarship notifications on'), true);
+  assert.match(await runOwnerAgent('Turn scholarship notifications on', 'request-scholarship-on', owner,
+    async () => call('set_academic_event_notifications', { category: 'scholarship', enabled: true })), /confirm/i);
+  assert.equal(academicEventPreferenceEnabled('scholarship'), false);
+  assert.match(handleOwnerControlConfirmation('yes, turn scholarship notifications on', 'request-scholarship-confirm', owner), /now on/i);
+  assert.equal(academicEventPreferenceEnabled('scholarship'), true);
 });
 
 test('owner reminders send once after their due time and retry a failed send', async () => {

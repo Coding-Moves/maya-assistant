@@ -194,7 +194,9 @@ export function handleOwnerControlConfirmation(text: string, sourceRef: string |
           : proposal.toolName === 'cancel_reminder'
             ? /\breminder\b/iu.test(said) && said.includes(String(args.reminderId))
             : proposal.toolName === 'set_university_checking'
-              ? /\b(?:university|nfc|vu|lms)\b/iu.test(said)
+              ? /\b(?:both|universit(?:y|ies)|nfc|vu|lms)\b/iu.test(said)
+              : proposal.toolName === 'set_academic_event_notifications'
+                ? /\b(?:scholarship|result|announcement|calendar|notification)\b/iu.test(said)
             : proposal.toolName === 'cleanup_expired_memories'
               ? /\b(?:expired|temporary)\b/iu.test(said) && /\b(?:memor|clean|clear|delet)/iu.test(said)
               : false;
