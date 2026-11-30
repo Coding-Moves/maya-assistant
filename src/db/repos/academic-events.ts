@@ -43,7 +43,7 @@ function revision(input: AcademicEventInput): string {
     sourceUrl: input.sourceUrl ?? null, effectiveAt: input.effectiveAt ?? null, dueAt: input.dueAt ?? null, state: input.state ?? 'active' })).digest('hex');
 }
 
-export function upsertAcademicEvent(input: AcademicEventInput): { id: number; changed: boolean } {
+function applyAcademicEvent(input: AcademicEventInput): { id: number; changed: boolean } {
   if (!input.source.trim() || !input.externalId.trim() || !input.title.trim()) throw new RangeError('Academic event identity and title are required');
   const observedAt = normalizeUtcIso(input.observedAt); const hash = revision(input); const existing = db.prepare<[string, string], { id: number; revisionHash: string }>(
     'SELECT id, revision_hash AS revisionHash FROM academic_events WHERE source = ? AND external_id = ?',
@@ -61,6 +61,11 @@ export function upsertAcademicEvent(input: AcademicEventInput): { id: number; ch
     .run(...values, now(), existing.id);
   if (existing.revisionHash !== hash) syncActionableTask(input);
   return { id: existing.id, changed: existing.revisionHash !== hash };
+}
+
+/** Event revision, linked task update, and cancellation are one durable operation. */
+export function upsertAcademicEvent(input: AcademicEventInput): { id: number; changed: boolean } {
+  return db.transaction(() => applyAcademicEvent(input))();
 }
 
 export function setAcademicEventPreference(category: AcademicEventCategory, enabled: boolean): void {
