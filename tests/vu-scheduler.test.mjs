@@ -29,7 +29,7 @@ test('daily VU check uses the timezone, does not overlap, and stops cleanly', as
     every: () => 1,
     clear: () => undefined,
   });
-  const vu = registrations.find(({ options }) => options.name === 'maya-vu-classic-todo');
+  const vu = registrations.find(({ options }) => options.name === 'maya-vu-academic-sync');
   assert.equal(registrations.length, 6);
   assert.equal(vu.expression, '0 6 * * *');
   assert.equal(vu.options.timezone, 'Asia/Karachi');

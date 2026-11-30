@@ -38,6 +38,12 @@ test('unverified and cancelled events do not notify', () => {
   assert.equal(notificationCandidates().some(({ title }) => /exam/i.test(title)), false);
 });
 
+test('a past effective date is retained as evidence but never notified', () => {
+  upsertAcademicEvent({ source: 'test', externalId: 'past-result', category: 'result', title: 'Past result announcement',
+    effectiveAt: '2020-01-01T00:00:00.000Z', observedAt, verification: 'verified' });
+  assert.equal(notificationCandidates().some(({ title }) => title === 'Past result announcement'), false);
+});
+
 test('audience relevance filters notices by the configured academic profile', () => {
   setAcademicEventProfile({ universities: ['NFC-IET'], programs: ['BS AI'], semesters: ['5'] });
   upsertAcademicEvent({ source: 'test', externalId: 'matching', category: 'exam', title: 'BS AI exam', observedAt, verification: 'verified', audience: { universities: ['NFC-IET'], programs: ['BS AI'], semesters: ['5'] } });
