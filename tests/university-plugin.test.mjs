@@ -66,7 +66,7 @@ test('registry propagates a plugin sync error and still shuts its lifecycle down
 });
 
 test('built-in manifests expose only their declared capabilities', () => {
-  assert.deepEqual(universityPlugins.plugin('vu').capabilities, ['assignments', 'quizzes']);
+  assert.deepEqual(universityPlugins.plugin('vu').capabilities, ['assignments', 'quizzes', 'academic-calendar', 'results', 'scholarships']);
   assert.equal(universityPlugins.capability('nfc-iet', 'results').state, 'unsupported');
 });
 

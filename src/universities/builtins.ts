@@ -93,5 +93,10 @@ export function installedCapability(pluginId: 'vu' | 'nfc-iet', capability: Acad
   ).get(source);
   if (state?.failure && !state.success) return { capability, state: 'failed', lastSuccessAt: null, lastFailureAt: state.failure, limitation: 'Latest source check failed' };
   if (!state?.success) return { capability, state: 'stale', lastSuccessAt: null, lastFailureAt: null, limitation: 'No successful source check yet' };
-  return { capability, state: 'available', lastSuccessAt: state.success, lastFailureAt: state.failure, limitation: null };
+  const limitation = pluginId === 'vu' && capability === 'results'
+    ? 'Public result-announcement dates only; individual marks stay private'
+    : pluginId === 'vu' && capability === 'scholarships'
+      ? 'Public scholarship dates only; Maya cannot submit an application'
+      : null;
+  return { capability, state: 'available', lastSuccessAt: state.success, lastFailureAt: state.failure, limitation };
 }
