@@ -17,7 +17,8 @@ test('daily VU check uses the timezone, does not overlap, and stops cleanly', as
   let runs = 0;
   let finish;
   const stop = startJobs({
-    vu: async () => {
+    universitySync: async (pluginId) => {
+      assert.equal(pluginId, 'vu');
       runs++;
       return new Promise((resolve) => { finish = resolve; });
     },

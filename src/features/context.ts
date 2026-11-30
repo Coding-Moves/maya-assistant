@@ -9,6 +9,7 @@ import { recentTaskObservations } from '../db/repos/task-observations.js';
 import { lastCalendarReadAt, upcomingCalendarEvents } from './calendar-read.js';
 import { formatInTimezone, localDateInTimezone } from '../utils/time.js';
 import type { QuotedMessageReference } from '../channels/whatsapp/parse.js';
+import { installedCapability } from '../universities/builtins.js';
 
 interface Dialogue { id: number; question: string; answer: string; answerRef: string | null; createdAt: string }
 type Evidence = Record<string, unknown>;
@@ -214,19 +215,14 @@ export function separateContext(
     id: message.id, at: message.sentAt, author: message.senderName,
     text: safeText(message.text.slice(0, 500)) });
 
-  const sourceState = (source: string) => db.prepare<[string], { last_success_at: string | null; last_failure_at: string | null }>(
-    'SELECT last_success_at, last_failure_at FROM source_sync_state WHERE source = ?',
-  ).get(source);
-  const vu = sourceState('vu-classic-todo');
-  const nfc = sourceState('nfc-cms');
+  const vu = installedCapability('vu', 'assignments');
+  const nfc = installedCapability('nfc-iet', 'assignments');
   return JSON.stringify({
     nowUtc: now.toISOString(), nowLocal: formatInTimezone(now), timezone: config.TIMEZONE,
     selectedGroupNames: explicitGroup ? groups.filter(({ id }) => groupIds.includes(id)).map(({ name }) => name) : [],
     groupSelectionAmbiguous: ambiguousGroup,
-    vuSync: config.VU_LMS_SYNC ? { schedule: config.VU_SYNC_CRON, lastSuccessAt: vu?.last_success_at ?? null,
-      lastFailureAt: vu?.last_failure_at ?? null } : { enabled: false },
-    nfcSync: config.NFC_CMS_SYNC ? { schedule: config.NFC_SYNC_CRON, lastSuccessAt: nfc?.last_success_at ?? null,
-      lastFailureAt: nfc?.last_failure_at ?? null } : { enabled: false },
+    vuSync: { schedule: config.VU_SYNC_CRON, ...vu },
+    nfcSync: { schedule: config.NFC_SYNC_CRON, ...nfc },
     calendarCacheReadAt: config.CALENDAR_SYNC ? lastCalendarReadAt() : null,
     recentOwnerConversation: dialogue.map(({ question: q, answer, createdAt }) => ({
       question: q.slice(0, 300), answer: answer.slice(0, 300), at: createdAt,
