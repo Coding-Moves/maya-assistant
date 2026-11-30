@@ -8,7 +8,7 @@ import { config } from '../config/env.js';
 import { getRuntimeSetting } from '../config/runtime.js';
 import { logger } from '../utils/logger.js';
 import { handleOwnerText } from './commands.js';
-import { MediaTooLargeError, MediaTypeMismatchError, download, mediaDetails, readMediaBytes, type DownloadMedia } from './media.js';
+import { MediaEmptyError, MediaTooLargeError, MediaTypeMismatchError, download, mediaDetails, readMediaBytes, type DownloadMedia } from './media.js';
 import { createTimetableDraft, timetableExtractionSchema, type TimetableExtraction } from '../db/repos/timetables.js';
 import { timetablePreview } from './memory.js';
 import { quotedMessageReference } from '../channels/whatsapp/parse.js';
@@ -107,6 +107,12 @@ export async function handleOwnerMedia(
       ? `That file is too large for me to read right now. Please send one under ${Math.floor((getRuntimeSetting('MEDIA_MAX_BYTES') as number) / 1_000_000)} MB or tell me what to look for.`
       : error instanceof MediaTypeMismatchError
         ? 'I could not read this file because its contents do not match the file type WhatsApp reported. Please resend it in its original format.'
+        : error instanceof MediaEmptyError
+          ? 'That voice note or file arrived empty. Please record or send it again.'
+          : error instanceof ApiError && error.status === 429
+            ? 'I’m temporarily at my reading limit. Please try that voice note again in a few minutes.'
+            : error instanceof ApiError || (error instanceof TypeError && /(?:timeout|fetch failed)/iu.test(error.message))
+              ? 'I couldn’t finish reading that right now. Please try again in a little while.'
       : error instanceof z.ZodError || error instanceof SyntaxError
         ? 'I can see the file, but I could not separate its timetable rows reliably. A closer, straight photo of each half may help. I have not saved a new timetable.'
         : 'I had trouble reading that file. Could you try sending it again?');
