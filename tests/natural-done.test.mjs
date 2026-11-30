@@ -54,6 +54,19 @@ test('ambiguous Roman Urdu completion asks by name, then accepts a name', async 
   assert.deepEqual(questions, ['Is it Math quiz?']);
 });
 
+test('ambiguous Urdu completion asks for a safe task name', async () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const first = createTask({ type: 'quiz', title: 'Urdu quiz one' });
+  const second = createTask({ type: 'assignment', title: 'Urdu assignment two' });
+  await handleOwnerText('ہو گیا', send, ask);
+  assert.match(replies.at(-1), /کون سا کام مکمل ہوا/);
+  assert.ok(openTasks().some(({ id }) => id === first));
+  assert.ok(openTasks().some(({ id }) => id === second));
+  db.prepare("UPDATE tasks SET status = 'done' WHERE id IN (?, ?)").run(first, second);
+  db.prepare("UPDATE tasks SET status = 'open' WHERE title = 'Essay'").run();
+});
+
 test('recently discussed task wins when several tasks are open', async () => {
   clearCompletionContext();
   createTask({ type: 'quiz', title: 'Science quiz' });
