@@ -40,6 +40,12 @@ test('NFC public News sync preserves official provenance, changes, and pause sta
     source: 'nfc-public-news', category: 'scholarship', sourceUrl: items[0].sourceUrl,
   });
   assert.deepEqual(await syncNfcPublicNews(async () => items), { created: 0, updated: 0, unchanged: 1 });
+
+  const correctedDeadline = [{ ...items[0], externalId: items[0].externalId, dueAt: '2027-11-10T18:59:00.000Z' }];
+  assert.deepEqual(await syncNfcPublicNews(async () => correctedDeadline), { created: 0, updated: 1, unchanged: 0 });
+  assert.deepEqual(db.prepare("SELECT COUNT(*) AS count, due_at AS dueAt FROM academic_events WHERE source='nfc-public-news'").get(), {
+    count: 1, dueAt: correctedDeadline[0].dueAt,
+  });
   setUniversityCheckingPaused('nfc-public-news', true);
   await assert.doesNotReject(syncNfcPublicNews(async () => { throw new Error('must not fetch while paused'); }));
   setUniversityCheckingPaused('nfc-public-news', false);
@@ -52,5 +58,10 @@ test('NFC public News extracts only explicit scholarship deadlines and examinati
   assert.equal(scholarshipItem.dueAt, '2027-11-09T18:59:00.000Z');
   assert.equal(examItem.dueAt, null);
   assert.equal(examItem.effectiveAt, '2027-01-24T19:00:00.000Z');
+
+  const correctedScholarship = parseNfcNewsArticle(scholarshipCard,
+    `<div class="blog-content dynamic-content"><p>Application Deadline: 10 November 2027.</p><div class="react-sidebar">`);
+  assert.equal(correctedScholarship.externalId, scholarshipItem.externalId);
+  assert.notEqual(correctedScholarship.dueAt, scholarshipItem.dueAt);
   assert.throws(() => parseNfcNewsArticle(scholarshipCard, '<html>layout changed</html>'), /layout changed/);
 });

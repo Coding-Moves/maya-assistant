@@ -76,7 +76,10 @@ export function parseNfcNewsArticle(card: NfcNewsCard, html: string): NfcPublicN
   const effectiveDate = effectiveMatch ? dateOnly(effectiveMatch[1] ?? '') : null;
   const date = deadlineDate ?? effectiveDate;
   if (!date) return null;
-  const identity = `${card.category}:${card.url}:${date}`;
+  // The official article URL identifies the notice. Its deadline can be corrected
+  // later; keeping that ID stable lets the database revise one event (and any
+  // linked task) rather than leaving an obsolete second deadline behind.
+  const identity = `${card.category}:${card.url}`;
   return {
     externalId: createHash('sha256').update(identity).digest('hex').slice(0, 32), category: card.category,
     title: card.title, details: body.slice(0, 3_000), sourceUrl: card.url, publishedAt: card.publishedAt,
