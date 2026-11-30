@@ -375,3 +375,39 @@ CREATE TABLE IF NOT EXISTS source_tasks (
   task_id INTEGER NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
   PRIMARY KEY (source, external_id)
 );
+
+-- Source-attributed university notices are separate from actionable tasks.
+CREATE TABLE IF NOT EXISTS academic_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  external_id TEXT NOT NULL,
+  category TEXT NOT NULL CHECK (category IN ('fee', 'result', 'scholarship', 'exam', 'registration', 'calendar', 'announcement', 'assignment', 'quiz')),
+  title TEXT NOT NULL,
+  details TEXT,
+  source_url TEXT,
+  published_at TEXT,
+  effective_at TEXT,
+  due_at TEXT,
+  observed_at TEXT NOT NULL,
+  verification TEXT NOT NULL CHECK (verification IN ('verified', 'reported', 'uncertain')),
+  revision_hash TEXT NOT NULL,
+  state TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'cancelled')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE(source, external_id)
+);
+CREATE INDEX IF NOT EXISTS idx_academic_events_notify ON academic_events(state, category, due_at, id);
+
+-- Missing preference means routine notices are disabled; critical deadlines remain explicit.
+CREATE TABLE IF NOT EXISTS academic_event_preferences (
+  category TEXT PRIMARY KEY,
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS academic_event_notifications (
+  event_id INTEGER NOT NULL REFERENCES academic_events(id) ON DELETE CASCADE,
+  revision_hash TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  PRIMARY KEY (event_id, revision_hash)
+);
