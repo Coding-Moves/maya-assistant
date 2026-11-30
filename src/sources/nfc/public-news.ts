@@ -33,7 +33,7 @@ function utcDate(date: string, time: '00:00' | '23:59'): string { return localDa
 
 function categoryFor(title: string): AcademicEventCategory | null {
   if (/scholarship/iu.test(title)) return 'scholarship';
-  if (/\b(?:mid[-\s]?term|final[-\s]?term)?\s*exam(?:ination)?\b/iu.test(title)) return 'exam';
+  if (/\b(?:mid[-\s]?term|final[-\s]?term)?\s*exam(?:s|ination(?:s)?)?\b/iu.test(title)) return 'exam';
   return null;
 }
 
@@ -68,7 +68,8 @@ function articleContent(html: string): string | null {
 
 export function parseNfcNewsArticle(card: NfcNewsCard, html: string): NfcPublicNewsItem | null {
   const body = articleContent(html);
-  if (!body || body.length > 30_000) return null;
+  if (body === null) throw new Error('NFC-IET News article layout changed');
+  if (body.length > 30_000) throw new Error('NFC-IET News article content is too large');
   const deadlineMatch = /(?:application\s+)?deadline\s*:?\s*([^.!?]{0,80})/iu.exec(body);
   const deadlineDate = deadlineMatch ? dateOnly(deadlineMatch[1] ?? '') : null;
   const effectiveMatch = /(?:commence|start(?:ing)?|from)\s+(?:on\s+)?([^.!?]{0,80})/iu.exec(body);
@@ -93,6 +94,8 @@ export async function fetchNfcPublicNews(fetchPage: typeof fetch = fetch): Promi
     return html;
   };
   const index = await request(NFC_NEWS_URL);
+  if (!/class="blog__card\b/iu.test(index) || !/class="blog__thumb--image"/iu.test(index))
+    throw new Error('NFC-IET News index layout changed');
   const cards = parseNfcNewsIndex(index);
   const items = await Promise.all(cards.map(async (card) => parseNfcNewsArticle(card, await request(card.url))));
   return items.filter((item): item is NfcPublicNewsItem => item !== null);

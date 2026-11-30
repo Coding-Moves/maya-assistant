@@ -15,7 +15,7 @@ migrate();
 after(() => db.close());
 
 const index = `<div class="blog__card"><a class="blog__thumb--image" href="https://nfciet.edu.pk/news/scholarship-2027/"><img></a><em class="b_date">Jan 10, 2027</em><h3 class="blog__card--title"><a href="#">Scholarship Programme 2027</a></h3></div>
-<div class="blog__card"><a class="blog__thumb--image" href="https://nfciet.edu.pk/news/exams-2027/"><img></a><em class="b_date">Jan 11, 2027</em><h3 class="blog__card--title"><a href="#">Mid-Term Examination Schedule</a></h3></div>
+<div class="blog__card"><a class="blog__thumb--image" href="https://nfciet.edu.pk/news/exams-2027/"><img></a><em class="b_date">Jan 11, 2027</em><h3 class="blog__card--title"><a href="#">Mid-Term Exams Schedule</a></h3></div>
 <div class="blog__card"><a class="blog__thumb--image" href="https://nfciet.edu.pk/news/culture/ "><img></a><em class="b_date">Jan 12, 2027</em><h3 class="blog__card--title"><a href="#">Culture Fest</a></h3></div>`;
 const scholarship = `<div class="blog-content dynamic-content"><p>Application Deadline: 09 November 2027.</p><p>Official scholarship details.</p><div class="react-sidebar">`;
 const exams = `<div class="blog-content dynamic-content"><p>Examinations commence on January 25, 2027.</p><div class="react-sidebar">`;
@@ -24,7 +24,7 @@ test('NFC public News index keeps only official academic notices', () => {
   const cards = parseNfcNewsIndex(index);
   assert.deepEqual(cards.map(({ title, category }) => ({ title, category })), [
     { title: 'Scholarship Programme 2027', category: 'scholarship' },
-    { title: 'Mid-Term Examination Schedule', category: 'exam' },
+    { title: 'Mid-Term Exams Schedule', category: 'exam' },
   ]);
   assert.ok(cards.every(({ url }) => url.startsWith(NFC_NEWS_URL)));
 });
@@ -52,4 +52,5 @@ test('NFC public News extracts only explicit scholarship deadlines and examinati
   assert.equal(scholarshipItem.dueAt, '2027-11-09T18:59:00.000Z');
   assert.equal(examItem.dueAt, null);
   assert.equal(examItem.effectiveAt, '2027-01-24T19:00:00.000Z');
+  assert.throws(() => parseNfcNewsArticle(scholarshipCard, '<html>layout changed</html>'), /layout changed/);
 });
