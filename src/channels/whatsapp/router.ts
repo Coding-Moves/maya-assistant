@@ -9,7 +9,7 @@ import { commentOnOwnerStatus } from '../../features/status.js';
 import { logger } from '../../utils/logger.js';
 import { isOwnerChat, verifyOwnerLid } from './identity.js';
 import { parseMessageText, quotedMessageReference, unwrapMessageContent } from './parse.js';
-import { markOwnerMessageRead, markOwnerStatusRead, sendToOwner } from './send.js';
+import { markOwnerMessageRead, markOwnerStatusRead, reactToOwnerMessage, sendToOwner } from './send.js';
 import { ownerInput } from './trigger.js';
 
 const allowedGroups = new Set(config.GROUP_ALLOWLIST);
@@ -95,8 +95,22 @@ export function attachWhatsAppRouter(
       void markOwnerMessageRead(message.key);
       const quoted = quotedMessageReference(message.message);
       if (hasMedia) await handleOwnerMedia(message, sock);
-      else if (input) await handleOwnerText(input, undefined, undefined, undefined, message.key.id ?? null,
-        'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+      else if (input) {
+        let replied = false;
+        let ambiguousOrFailed = false;
+        const sendReply = async (reply: string, kind?: 'reply' | 'progress') => {
+          const sent = await sendToOwner(reply, kind);
+          replied ||= sent;
+          ambiguousOrFailed ||= /\b(?:which one|which task|couldn['’]t tell|need a clearer|trouble answering|try again)\b|کون سا|kaunsa/iu.test(reply);
+          return sent;
+        };
+        await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
+          'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+        if (replied && !ambiguousOrFailed) {
+          const emoji = /\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(input) ? '❤️' : '👍';
+          void reactToOwnerMessage(message.key, emoji);
+        }
+      }
     };
     if (config.BOT_MODE === 'separate') queuedOwnerMessages += 1;
     const reply = (config.BOT_MODE === 'separate' ? ownerChain.then(work) : work()).catch((error: unknown) => {

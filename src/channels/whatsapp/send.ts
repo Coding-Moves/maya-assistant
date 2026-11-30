@@ -1,9 +1,10 @@
-import type { WAMessageKey } from 'baileys';
+import type { WAMessageKey, WASocket } from 'baileys';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { getConnectedSocket } from './connection.js';
 import { getOwnerChatJid, isOwnerChat } from './identity.js';
 import { recordOwnerReplyRef } from '../../features/context.js';
+import { db } from '../../db/client.js';
 
 const sentAt: { at: number }[] = [];
 const oneHourMs = 60 * 60 * 1000;
@@ -12,6 +13,7 @@ let activeAiReplies = 0;
 let typingTimer: NodeJS.Timeout | null = null;
 let presenceQueue = Promise.resolve();
 type OwnerPresence = (type: 'composing' | 'paused') => Promise<void>;
+const ownerReactionEmojis = new Set(['👍', '❤️']);
 
 function ownerPresence(type: 'composing' | 'paused'): Promise<void> {
   presenceQueue = presenceQueue.then(async () => {
@@ -113,6 +115,36 @@ export async function markOwnerStatusRead(key: WAMessageKey): Promise<void> {
     await sock.readMessages([key]);
   } catch (error) {
     logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not mark owner Status as viewed');
+  }
+}
+
+/**
+ * A small acknowledgement for an already-handled incoming owner message.
+ * The message-id claim is persistent, so WhatsApp redelivery cannot add a
+ * second reaction. Failures release the claim and never affect the reply.
+ */
+export async function reactToOwnerMessage(
+  key: WAMessageKey,
+  emoji: '👍' | '❤️' = '👍',
+  dependencies: { socket?: Pick<WASocket, 'sendMessage'> | null } = {},
+): Promise<boolean> {
+  if (config.BOT_MODE !== 'separate' || key.fromMe !== false || !key.id || !key.remoteJid ||
+    !isOwnerChat(key.remoteJid, key.remoteJidAlt) || !ownerReactionEmojis.has(emoji)) return false;
+  if (db.prepare('INSERT OR IGNORE INTO owner_message_reactions (message_id, emoji, reacted_at) VALUES (?, ?, ?)')
+    .run(key.id, emoji, new Date().toISOString()).changes !== 1) return false;
+  const sock = 'socket' in dependencies ? dependencies.socket : getConnectedSocket();
+  if (!sock) {
+    db.prepare('DELETE FROM owner_message_reactions WHERE message_id = ?').run(key.id);
+    return false;
+  }
+  try {
+    await sock.sendMessage(key.remoteJid, { react: { text: emoji, key } });
+    return true;
+  } catch (error) {
+    db.prepare('DELETE FROM owner_message_reactions WHERE message_id = ?').run(key.id);
+    logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not react to owner message');
+    logger.debug({ err: error }, 'Owner reaction failure details');
+    return false;
   }
 }
 

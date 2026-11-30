@@ -422,3 +422,10 @@ CREATE TABLE IF NOT EXISTS academic_event_notifications (
   sent_at TEXT NOT NULL,
   PRIMARY KEY (event_id, revision_hash)
 );
+
+-- One safe acknowledgement reaction per verified inbound owner message.
+CREATE TABLE IF NOT EXISTS owner_message_reactions (
+  message_id TEXT PRIMARY KEY,
+  emoji TEXT NOT NULL CHECK (emoji IN ('👍', '❤️')),
+  reacted_at TEXT NOT NULL
+);
