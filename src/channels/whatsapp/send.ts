@@ -14,6 +14,16 @@ let typingTimer: NodeJS.Timeout | null = null;
 let presenceQueue = Promise.resolve();
 type OwnerPresence = (type: 'composing' | 'paused') => Promise<void>;
 const ownerReactionEmojis = new Set(['👍', '❤️']);
+const reactionRetentionMs = 30 * 24 * 60 * 60 * 1000;
+const stalePendingMs = 2 * 60 * 1000;
+
+function maintainReactionClaims(now: Date): void {
+  const timestamp = now.toISOString();
+  db.prepare("UPDATE owner_message_reactions SET state = 'unknown', updated_at = ? WHERE state = 'pending' AND updated_at < ?")
+    .run(timestamp, new Date(now.getTime() - stalePendingMs).toISOString());
+  db.prepare('DELETE FROM owner_message_reactions WHERE updated_at < ?')
+    .run(new Date(now.getTime() - reactionRetentionMs).toISOString());
+}
 
 function ownerPresence(type: 'composing' | 'paused'): Promise<void> {
   presenceQueue = presenceQueue.then(async () => {
@@ -128,21 +138,41 @@ export async function markOwnerStatusRead(key: WAMessageKey): Promise<void> {
 export async function reactToOwnerMessage(
   key: WAMessageKey,
   emoji: '👍' | '❤️' = '👍',
-  dependencies: { socket?: Pick<WASocket, 'sendMessage'> | null } = {},
+  dependencies: { socket?: Pick<WASocket, 'sendMessage'> | null; now?: Date } = {},
 ): Promise<boolean> {
   if (config.BOT_MODE !== 'separate' || key.fromMe !== false || !key.id || !key.remoteJid ||
     !isOwnerChat(key.remoteJid, key.remoteJidAlt) || !ownerReactionEmojis.has(emoji)) return false;
-  if (db.prepare('INSERT OR IGNORE INTO owner_message_reactions (message_id, emoji, reacted_at) VALUES (?, ?, ?)')
-    .run(key.id, emoji, new Date().toISOString()).changes !== 1) return false;
+  const now = dependencies.now ?? new Date();
+  try {
+    maintainReactionClaims(now);
+    if (db.prepare("INSERT OR IGNORE INTO owner_message_reactions (message_id, emoji, state, reacted_at, updated_at) VALUES (?, ?, 'pending', ?, ?)")
+      .run(key.id, emoji, now.toISOString(), now.toISOString()).changes !== 1) return false;
+  } catch (error) {
+    logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not claim owner reaction');
+    logger.debug({ err: error }, 'Owner reaction claim failure details');
+    return false;
+  }
   const sock = 'socket' in dependencies ? dependencies.socket : getConnectedSocket();
   if (!sock) {
-    db.prepare('DELETE FROM owner_message_reactions WHERE message_id = ?').run(key.id);
+    try {
+      db.prepare('DELETE FROM owner_message_reactions WHERE message_id = ? AND state = ?').run(key.id, 'pending');
+    } catch (error) {
+      logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not release owner reaction claim');
+    }
     return false;
   }
   try {
     await sock.sendMessage(key.remoteJid, { react: { text: emoji, key } });
+    db.prepare("UPDATE owner_message_reactions SET state = 'sent', updated_at = ? WHERE message_id = ?")
+      .run(new Date().toISOString(), key.id);
     return true;
   } catch (error) {
+    try {
+      db.prepare("UPDATE owner_message_reactions SET state = 'unknown', updated_at = ? WHERE message_id = ?")
+        .run(new Date().toISOString(), key.id);
+    } catch (updateError) {
+      logger.warn({ errorType: updateError instanceof Error ? updateError.name : 'unknown' }, 'Could not record uncertain owner reaction');
+    }
     logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not react to owner message');
     logger.debug({ err: error }, 'Owner reaction failure details');
     return false;

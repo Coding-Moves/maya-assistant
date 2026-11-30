@@ -6,7 +6,7 @@ const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 export function migrate(): void {
   db.transaction(() => {
     const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > 6) throw new Error(`Database schema version ${version} is newer than this Maya build`);
+    if (version > 7) throw new Error(`Database schema version ${version} is newer than this Maya build`);
     const hadMessageFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").get());
     const hadOwnerDialogueFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'owner_dialogue_fts'").get());
     db.exec(schema);
@@ -28,6 +28,15 @@ export function migrate(): void {
     if (eventColumns.length > 0 && !eventColumns.some(({ name }) => name === 'audience_json')) {
       db.exec("ALTER TABLE academic_events ADD COLUMN audience_json TEXT NOT NULL DEFAULT '{}'");
     }
-    if (version < 6) db.pragma('user_version = 6');
+    const reactionColumns = db.prepare('PRAGMA table_info(owner_message_reactions)').all() as { name: string }[];
+    if (reactionColumns.length > 0 && !reactionColumns.some(({ name }) => name === 'state')) {
+      db.exec("ALTER TABLE owner_message_reactions ADD COLUMN state TEXT NOT NULL DEFAULT 'unknown'");
+    }
+    if (reactionColumns.length > 0 && !reactionColumns.some(({ name }) => name === 'updated_at')) {
+      db.exec('ALTER TABLE owner_message_reactions ADD COLUMN updated_at TEXT');
+      db.exec('UPDATE owner_message_reactions SET updated_at = reacted_at WHERE updated_at IS NULL');
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_owner_message_reactions_retention ON owner_message_reactions(updated_at)');
+    if (version < 7) db.pragma('user_version = 7');
   })();
 }

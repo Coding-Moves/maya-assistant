@@ -423,9 +423,12 @@ CREATE TABLE IF NOT EXISTS academic_event_notifications (
   PRIMARY KEY (event_id, revision_hash)
 );
 
--- One safe acknowledgement reaction per verified inbound owner message.
+-- At-most-once acknowledgement claims. A crash during send becomes "unknown":
+-- we deliberately do not retry an uncertain WhatsApp delivery.
 CREATE TABLE IF NOT EXISTS owner_message_reactions (
   message_id TEXT PRIMARY KEY,
   emoji TEXT NOT NULL CHECK (emoji IN ('👍', '❤️')),
-  reacted_at TEXT NOT NULL
+  state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'sent', 'unknown')),
+  reacted_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );

@@ -7,7 +7,7 @@ import { getOwnerChatJid, isOwnerChat } from '../channels/whatsapp/identity.js';
 import { config } from '../config/env.js';
 import { getRuntimeSetting } from '../config/runtime.js';
 import { logger } from '../utils/logger.js';
-import { handleOwnerText } from './commands.js';
+import { handleOwnerText, type OwnerProcessingOutcome } from './commands.js';
 import { MediaEmptyError, MediaTooLargeError, MediaTypeMismatchError, download, mediaDetails, readMediaBytes, type DownloadMedia } from './media.js';
 import { createTimetableDraft, timetableExtractionSchema, type TimetableExtraction } from '../db/repos/timetables.js';
 import { timetablePreview } from './memory.js';
@@ -49,17 +49,16 @@ export async function handleOwnerMedia(
   fetchMedia: DownloadMedia = download,
   extractTimetable: (bytes: Buffer, mimeType: string) => Promise<TimetableExtraction> =
     extractTimetableWithFallback,
-): Promise<void> {
+  send: typeof sendToOwner = sendToOwner,
+): Promise<OwnerProcessingOutcome> {
   if (config.BOT_MODE !== 'separate' || message.key.fromMe !== false ||
-      !isOwnerChat(message.key.remoteJid, message.key.remoteJidAlt)) return;
+      !isOwnerChat(message.key.remoteJid, message.key.remoteJidAlt)) return 'ignored';
   if (!getRuntimeSetting('MEDIA_ENABLED')) {
-    await sendToOwner('I can see you sent a file, but media reading is switched off for me right now.');
-    return;
+    return await send('I can see you sent a file, but media reading is switched off for me right now.') ? 'clarification' : 'failed';
   }
   const details = mediaDetails(message);
   if (!details) {
-    await sendToOwner('I can read photos, voice notes, short videos, PDFs, and text files. I couldn’t read this file type yet.');
-    return;
+    return await send('I can read photos, voice notes, short videos, PDFs, and text files. I couldn’t read this file type yet.') ? 'clarification' : 'failed';
   }
   try {
     const result = await withOwnerTyping(async () => {
@@ -85,25 +84,23 @@ export async function handleOwnerMedia(
       return { draftReply: null, description };
     });
     if (result.draftReply) {
-      await sendToOwner(result.draftReply);
-      return;
+      return await send(result.draftReply) ? 'clarification' : 'failed';
     }
     const description = result.description;
     if (!description || description === 'NO_SPEECH' || description === 'NO_TEXT') {
-      await sendToOwner('I couldn’t make out anything clear in that. Could you send it again or add a little text?');
-      return;
+      return await send('I couldn’t make out anything clear in that. Could you send it again or add a little text?') ? 'clarification' : 'failed';
     }
     const input = details.kind === 'audio'
       ? description.replace(/[.!?؟۔]+$/u, '').trim()
       : `${details.caption ? `${details.caption}\n\n` : 'What is in this media?\n\n'}Media content: ${description}`;
     const quoted = quotedMessageReference(message.message);
-    await handleText(input, undefined, undefined, undefined, message.key.id ?? null,
+    return await handleText(input, send, undefined, undefined, message.key.id ?? null,
       details.kind === 'audio' ? 'owner_voice' : 'media_description',
       { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
   } catch (error) {
     logger.warn({ messageId: message.key.id, errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not read owner media');
     logger.debug({ err: error }, 'Owner media failure details');
-    await sendToOwner(error instanceof MediaTooLargeError
+    await send(error instanceof MediaTooLargeError
       ? `That file is too large for me to read right now. Please send one under ${Math.floor((getRuntimeSetting('MEDIA_MAX_BYTES') as number) / 1_000_000)} MB or tell me what to look for.`
       : error instanceof MediaTypeMismatchError
         ? 'I could not read this file because its contents do not match the file type WhatsApp reported. Please resend it in its original format.'
@@ -116,5 +113,6 @@ export async function handleOwnerMedia(
       : error instanceof z.ZodError || error instanceof SyntaxError
         ? 'I can see the file, but I could not separate its timetable rows reliably. A closer, straight photo of each half may help. I have not saved a new timetable.'
         : 'I had trouble reading that file. Could you try sending it again?');
+    return 'failed';
   }
 }

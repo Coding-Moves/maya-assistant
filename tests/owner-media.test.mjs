@@ -26,11 +26,22 @@ test('voice note transcription reaches the command handler as plain owner text',
     audioMessage: { mimetype: 'audio/ogg; codecs=opus', fileLength: 4 },
   } };
   assert.equal(mediaDetails(message).mimeType, 'audio/ogg');
-  await handleOwnerMedia(message, {}, async (bytes, type) => {
+  const outcome = await handleOwnerMedia(message, {}, async (bytes, type) => {
     calls.push([bytes.toString(), type]);
     return 'Done 1.';
-  }, async (text) => { calls.push(text); }, async () => Readable.from([Buffer.from('OggS')]));
+  }, async (text) => { calls.push(text); return 'handled'; }, async () => Readable.from([Buffer.from('OggS')]));
   assert.deepEqual(calls, [['OggS', 'audio/ogg'], 'Done 1']);
+  assert.equal(outcome, 'handled');
+});
+
+test('failed voice transcription is never reported as successfully handled', async () => {
+  const message = { key: { fromMe: false, id: 'voice-fail-1', remoteJid: '123@s.whatsapp.net' }, message: {
+    audioMessage: { mimetype: 'audio/ogg', fileLength: 4 },
+  } };
+  const outcome = await handleOwnerMedia(message, {}, async () => { throw new TypeError('fetch failed'); },
+    async () => { throw new Error('must not reach command handler'); }, async () => Readable.from([Buffer.from('OggS')]), undefined,
+    async () => true);
+  assert.equal(outcome, 'failed');
 });
 
 test('an empty voice download has a distinct failure instead of a fabricated transcript', async () => {

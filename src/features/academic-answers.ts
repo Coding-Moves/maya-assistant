@@ -4,6 +4,7 @@ import { installedCapability } from '../universities/builtins.js';
 import { formatInTimezone, localDateInTimezone } from '../utils/time.js';
 
 export type AcademicPeriod = 'today' | 'tomorrow' | 'week' | 'upcoming';
+type TaskIntent = 'pending' | 'completed' | 'expired' | 'summary';
 
 type TaskWithSource = Task & { source: string | null };
 
@@ -23,11 +24,20 @@ function periodFor(question: string): AcademicPeriod | null {
 
 function asksForAcademicTasks(question: string): boolean {
   const input = question.normalize('NFKC').toLocaleLowerCase();
-  return /\b(?:task|tasks|assignment|assignments|quiz|quizzes|exam|exams|deadline|deadlines|due|complete|focus|academic\s+work|work\s+to\s+do|kya\s+(?:kaam|task)|kaam\s+(?:hai|bacha)|quiz\s+hai|assignment\s+hai)\b|کام|کوئز|اسائنمنٹ|ڈیڈ\s*لائن/iu.test(input);
+  const explicit = /\b(?:task|tasks|assignment|assignments|quiz|quizzes|exam|exams|deadline|deadlines|due|overdue|complete(?:d)?|focus|academic\s+work|work\s+to\s+do|scheduled|schedule|kaam|task|quiz|assignment)\b|کام|کوئز|اسائنمنٹ|ڈیڈ\s*لائن|شیڈول/iu;
+  const agenda = /\b(?:anything\s+(?:important|scheduled)|what(?:'s| is)\s+on\s+my\s+plate|what\s+should\s+i\s+do|what(?:'s| is)\s+happening\s+academically|work\s+remaining|anything\s+left|kya\s+(?:zaroori|kaam)|aaj\s+(?:kya|kaam)|kaam\s+(?:baqi|bacha)|kya\s+schedule)\b|آج\s*(?:کیا|کون\s*سا)\s*(?:کام|ضروری)|باقی\s*کام|شیڈول/iu;
+  return explicit.test(input) || agenda.test(input);
 }
 
-function asksForCompleted(question: string): boolean {
-  return /\b(?:completed?|finished|done|complete)\b|مکمل|ہو\s*گیا/iu.test(question);
+function taskIntent(question: string): TaskIntent {
+  const input = question.normalize('NFKC').toLocaleLowerCase();
+  // "need to complete" is pending work; only a completed-result phrase asks
+  // about finished work.
+  if (/\b(?:need|needs|to\s+do|left|remaining|pending|still\s+due|have\s+to)\s+(?:to\s+)?complete\b|\bwhat\s+(?:do\s+i|should\s+i)\s+complete\b|باقی|کرنا\s*ہے/iu.test(input)) return 'pending';
+  if (/\b(?:what\s+(?:did|have)\s+i\s+(?:complete|finish|do)|(?:completed|finished|done)\s+(?:tasks?|work)|i\s+(?:completed|finished))\b|مکمل\s*(?:ہوا|کیا)|ہو\s*گیا/iu.test(input)) return 'completed';
+  if (/\b(?:overdue|expired|missed|past\s+due|late)\b|میعاد\s*گزر|لیٹ/iu.test(input)) return 'expired';
+  if (/\b(?:summary|all\s+(?:tasks?|work)|overview)\b|خلاصہ/iu.test(input)) return 'summary';
+  return 'pending';
 }
 
 function sourceLabel(source: string | null): string {
@@ -61,9 +71,12 @@ function cachedSourceNote(question: string): string {
  * Returns null for normal conversation, where the regular answer path remains best.
  */
 export function answerAcademicQuestion(question: string, now = new Date()): { text: string; tasks: Task[] } | null {
-  const period = periodFor(question);
+  const intent = taskIntent(question);
+  const inferredPeriod = periodFor(question);
+  const period = inferredPeriod ?? (intent === 'expired' || intent === 'summary' ? 'upcoming' : null);
   if (!period || !asksForAcademicTasks(question)) return null;
-  const statuses = asksForCompleted(question) ? ['open', 'done', 'expired'] : ['open', 'expired'];
+  const statuses = intent === 'completed' ? ['done'] : intent === 'expired' ? ['expired']
+    : intent === 'summary' ? ['open', 'done', 'expired'] : ['open'];
   const placeholders = statuses.map(() => '?').join(', ');
   const rows = db.prepare<[...string[]], TaskWithSource>(`SELECT t.id, t.source_msg_id AS sourceMsgId, t.last_msg_id AS lastMsgId,
     t.subject, t.type, t.title, t.details, t.due_at AS dueAt, t.due_precision AS duePrecision, t.status,
@@ -77,12 +90,14 @@ export function answerAcademicQuestion(question: string, now = new Date()): { te
   const tasks = rows.filter((task) => {
     if (!task.dueAt) return false;
     const day = localDateInTimezone(new Date(task.dueAt));
-    if (period === 'upcoming') return task.status === 'open' && day >= localToday;
+    if (intent === 'expired') return true;
+    if (period === 'upcoming') return intent === 'summary' ? true : task.status === 'open' && day >= localToday;
     return day >= (period === 'tomorrow' ? localDayAfter(localToday, 1) : localToday) && day <= lastDay!;
   });
   const label = period === 'today' ? 'today' : period === 'tomorrow' ? 'tomorrow' : period === 'week' ? 'this week' : 'coming up';
   if (tasks.length === 0) {
-    return { text: `I don’t see any ${asksForCompleted(question) ? '' : 'open '}academic tasks due ${label}.${cachedSourceNote(question)}`.trim(), tasks: [] };
+    const qualifier = intent === 'completed' ? 'completed ' : intent === 'expired' ? 'overdue ' : intent === 'summary' ? '' : 'open ';
+    return { text: `I don’t see any ${qualifier}academic tasks due ${label}.${cachedSourceNote(question)}`.trim(), tasks: [] };
   }
   const overdue = tasks.filter(({ status }) => status === 'expired');
   const completed = tasks.filter(({ status }) => status === 'done');

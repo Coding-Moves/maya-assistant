@@ -10,6 +10,7 @@ const { db } = await import('../src/db/client.ts');
 const { migrate } = await import('../src/db/migrate.ts');
 const { setOwnerIdentity } = await import('../src/channels/whatsapp/identity.ts');
 const { reactToOwnerMessage } = await import('../src/channels/whatsapp/send.ts');
+const { shouldAcknowledgeOwnerOutcome } = await import('../src/channels/whatsapp/router.ts');
 migrate();
 setOwnerIdentity({ chatJid: '123@s.whatsapp.net', knownJids: new Set(['123@s.whatsapp.net']) });
 after(() => db.close());
@@ -33,4 +34,23 @@ test('group, non-owner, outgoing, invalid emoji, and failures never create a suc
   assert.equal(await reactToOwnerMessage({ id: 'reaction-fail', remoteJid: '123@s.whatsapp.net', fromMe: false }, '❤️', { socket }), false);
   assert.equal(db.prepare("SELECT COUNT(*) AS n FROM owner_message_reactions WHERE message_id='reaction-fail'").get().n, 1);
   assert.equal(await reactToOwnerMessage({ id: 'reaction-fail', remoteJid: '123@s.whatsapp.net', fromMe: false }, '❤️', { socket }), false);
+});
+
+test('an interrupted pending reaction becomes unknown and is never replayed', async () => {
+  const now = new Date('2026-12-01T00:10:00.000Z');
+  db.prepare("INSERT INTO owner_message_reactions (message_id, emoji, state, reacted_at, updated_at) VALUES (?, ?, ?, ?, ?)")
+    .run('reaction-crash', '👍', 'pending', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+  const sent = [];
+  const socket = { sendMessage: async (...args) => { sent.push(args); return {}; } };
+  assert.equal(await reactToOwnerMessage({ id: 'reaction-crash', remoteJid: '123@s.whatsapp.net', fromMe: false }, '👍', { socket, now }), false);
+  assert.equal(sent.length, 0);
+  assert.equal(db.prepare("SELECT state FROM owner_message_reactions WHERE message_id='reaction-crash'").get().state, 'unknown');
+});
+
+test('only an explicitly handled final response is reaction-eligible', () => {
+  assert.equal(shouldAcknowledgeOwnerOutcome('handled', true), true);
+  assert.equal(shouldAcknowledgeOwnerOutcome('handled', false), false);
+  assert.equal(shouldAcknowledgeOwnerOutcome('clarification', true), false);
+  assert.equal(shouldAcknowledgeOwnerOutcome('failed', true), false);
+  assert.equal(shouldAcknowledgeOwnerOutcome('ignored', true), false);
 });

@@ -113,7 +113,7 @@ test('online backup contains memory and FTS content and restores cleanly', async
 
 test('future schema version fails closed without modifying existing records', () => {
   const before = listMemories({ category: 'preference' }).length;
-  db.pragma('user_version = 7');
+  db.pragma('user_version = 8');
   assert.throws(() => migrate(), /newer than this Maya build/);
   db.pragma('user_version = 4');
   assert.equal(listMemories({ category: 'preference' }).length, before);
