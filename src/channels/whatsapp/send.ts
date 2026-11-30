@@ -121,7 +121,9 @@ export async function markOwnerStatusRead(key: WAMessageKey): Promise<void> {
 /**
  * A small acknowledgement for an already-handled incoming owner message.
  * The message-id claim is persistent, so WhatsApp redelivery cannot add a
- * second reaction. Failures release the claim and never affect the reply.
+ * second reaction. The claim is deliberately retained after an uncertain send
+ * failure: WhatsApp may have accepted it while the response was lost, and a
+ * duplicate acknowledgement is worse than skipping a retry.
  */
 export async function reactToOwnerMessage(
   key: WAMessageKey,
@@ -141,7 +143,6 @@ export async function reactToOwnerMessage(
     await sock.sendMessage(key.remoteJid, { react: { text: emoji, key } });
     return true;
   } catch (error) {
-    db.prepare('DELETE FROM owner_message_reactions WHERE message_id = ?').run(key.id);
     logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not react to owner message');
     logger.debug({ err: error }, 'Owner reaction failure details');
     return false;

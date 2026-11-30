@@ -101,7 +101,7 @@ export function attachWhatsAppRouter(
         const sendReply = async (reply: string, kind?: 'reply' | 'progress') => {
           const sent = await sendToOwner(reply, kind);
           replied ||= sent;
-          ambiguousOrFailed ||= /\b(?:which one|which task|couldn['’]t tell|need a clearer|trouble answering|try again)\b|کون سا|kaunsa/iu.test(reply);
+          ambiguousOrFailed ||= /\b(?:which one|which task|couldn['’]t|cannot|can['’]?t|failed|need a clearer|trouble|try again)\b|کون سا|kaunsa/iu.test(reply);
           return sent;
         };
         await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,

@@ -71,6 +71,16 @@ test('done number still uses the explicit command and small talk reaches ask', a
   assert.equal(questions.at(-1), 'hi');
 });
 
+test('a one-task list establishes a safe reference for a later completion', async () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const id = createTask({ type: 'assignment', subject: 'CS301', title: 'Single listed assignment' });
+  await handleOwnerText('tasks', send, ask);
+  await handleOwnerText("I've done it", send, ask);
+  assert.match(replies.at(-1), /Single listed assignment/);
+  assert.equal(openTasks().some((task) => task.id === id), false);
+});
+
 test('duplicate quiz titles are distinguished by course and a short numbered follow-up', async () => {
   clearCompletionContext();
   const first = createTask({ type: 'quiz', subject: 'MTH1304', title: 'Quiz 1' });

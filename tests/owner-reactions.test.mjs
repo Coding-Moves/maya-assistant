@@ -31,5 +31,6 @@ test('group, non-owner, outgoing, invalid emoji, and failures never create a suc
   assert.equal(await reactToOwnerMessage({ id: 'reaction-out', remoteJid: '123@s.whatsapp.net', fromMe: true }, '👍', { socket }), false);
   assert.equal(await reactToOwnerMessage({ id: 'reaction-bad', remoteJid: '123@s.whatsapp.net', fromMe: false }, '💥', { socket }), false);
   assert.equal(await reactToOwnerMessage({ id: 'reaction-fail', remoteJid: '123@s.whatsapp.net', fromMe: false }, '❤️', { socket }), false);
-  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM owner_message_reactions WHERE message_id='reaction-fail'").get().n, 0);
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM owner_message_reactions WHERE message_id='reaction-fail'").get().n, 1);
+  assert.equal(await reactToOwnerMessage({ id: 'reaction-fail', remoteJid: '123@s.whatsapp.net', fromMe: false }, '❤️', { socket }), false);
 });

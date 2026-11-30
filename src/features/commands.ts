@@ -108,7 +108,7 @@ export async function handleOwnerText(
   }
   if (lower === 'task' || lower === 'tasks' || lower === 'list') {
     const tasks = openTasks();
-    await send(
+    const delivered = await send(
       config.BOT_MODE === 'separate'
         ? tasks.length === 0
           ? "You're all caught up. No open tasks right now 🌿"
@@ -126,6 +126,7 @@ export async function handleOwnerText(
             )
             .join('\n'),
     );
+    if (config.BOT_MODE === 'separate' && delivered) noteDiscussedTasks(tasks);
     return;
   }
   if (/^(?:done|complete)(?:\s|$)/i.test(input) &&
