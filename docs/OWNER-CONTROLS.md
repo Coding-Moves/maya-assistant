@@ -8,6 +8,8 @@ Examples:
 - “Set the media limit to 10 MB.”
 - “Turn media reading off for Family group.”
 - “Pause monitoring Family until Monday at 9 AM.”
+- “Turn scholarship notifications on.”
+- “Turn result announcements off.”
 - “Remind me to call Mum tomorrow at 6 PM.”
 - “Show my upcoming reminders.”
 
@@ -24,7 +26,17 @@ Maya asks for a specific group, date, or reminder when it cannot safely resolve 
 | `MEDIA_BATCH_SIZE` | 1–3 | Maximum queued group files processed in one extraction run. |
 | `EXTRACT_BATCH_SIZE` | 1–50 | Maximum queued messages sent in one extraction batch. |
 
-Raising the media limit or switching media reading on or off needs confirmation. Every group-policy change also needs confirmation. The owner can also pause or resume NFC, VU, or both university deadline checks by text or voice; that needs confirmation and preserves existing tasks/reminders. A change takes effect on the next media, extraction, or source operation. Existing in-flight reads keep the limit they started with. The scheduled extraction interval, cron expressions, reply-rate safety limit, model, bot/owner identity, database/auth paths, and Google client ID remain `.env` settings and require a restart when changed. Production Gemini, Google OAuth, VU and NFC secret values live in OCI Vault; `.env` contains only their references. No tool reads or edits arbitrary environment variables or secrets.
+Raising the media limit or switching media reading on or off needs confirmation. Every group-policy change also needs confirmation. The owner can also pause or resume NFC, VU, or both university deadline checks by text or voice; that needs confirmation and preserves existing tasks/reminders. Routine scholarship, result-announcement, general-announcement and calendar notifications can also be turned on or off privately by text or transcribed voice; important exam, assignment, quiz, fee and registration deadlines remain safety reminders. A change takes effect on the next media, extraction, or source operation. Existing in-flight reads keep the limit they started with. The scheduled extraction interval, cron expressions, reply-rate safety limit, model, bot/owner identity, database/auth paths, and Google client ID remain `.env` settings and require a restart when changed. Production Gemini, Google OAuth, VU and NFC secret values live in OCI Vault; `.env` contains only their references. No tool reads or edits arbitrary environment variables or secrets.
+
+## What Maya remembers
+
+Maya keeps separate, bounded records rather than treating every chat as permanent AI memory:
+
+- **Saved memory** holds facts you explicitly ask Maya to remember, with permanent, semester/project, or temporary retention rules.
+- **Academic events** keep verified notices and their official source links; they are not personal memories and never prove private marks, fees, or submissions.
+- **Owner preferences** keep allowlisted controls such as routine-notification choices, group policies, source pauses, and media limits. They are validated SQLite settings with an audit trail, not raw `.env` edits.
+
+Text and successful voice transcription use the same verified-owner path. Gemini can suggest a small typed action, but application code validates the target, asks for confirmation for sensitive changes, and applies only registered operations. It cannot execute arbitrary commands, write arbitrary database fields, change secrets, or alter deployment settings from chat.
 
 ## Groups and large files
 
