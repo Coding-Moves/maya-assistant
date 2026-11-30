@@ -8,6 +8,12 @@ import { UniversityPluginRegistry, type AcademicCapability, type CapabilityStatu
 
 export const universityPlugins = new UniversityPluginRegistry();
 
+function vuSourceLabel(): string {
+  if (config.VU_LMS_SYNC && config.VU_PUBLIC_CALENDAR_SYNC) return 'VU Classic To Do and the public Academic Calendar';
+  if (config.VU_PUBLIC_CALENDAR_SYNC) return "VU's public Academic Calendar";
+  return 'VU Classic To Do';
+}
+
 const vuPlugin: UniversityPlugin = {
   id: 'vu', version: '1.0.0', displayName: 'Virtual University of Pakistan', institutions: ['VU'],
   capabilities: ['assignments', 'quizzes', 'academic-calendar', 'results', 'scholarships'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
@@ -19,7 +25,7 @@ const vuPlugin: UniversityPlugin = {
     { key: 'VU_PASSWORD_SECRET_OCID', required: true, secret: true, description: 'Reference to the password secret' },
   ],
   isEnabled: () => config.VU_LMS_SYNC || config.VU_PUBLIC_CALENDAR_SYNC,
-  schedule: { cron: config.VU_SYNC_CRON, jobName: 'maya-vu-classic-todo' },
+  schedule: { cron: config.VU_SYNC_CRON, jobName: 'maya-vu-academic-sync' },
   sync: async () => {
     const totals = { created: 0, updated: 0, unchanged: 0 };
     if (config.VU_LMS_SYNC) {
@@ -35,9 +41,9 @@ const vuPlugin: UniversityPlugin = {
   syncNotice: (result) => {
     if (!result.created && !result.updated) return null;
     const parts = [result.created ? `${result.created} new` : '', result.updated ? `${result.updated} updated` : ''].filter(Boolean).join(' and ');
-    return `I checked VU Classic To Do and found ${parts} academic item${result.created + result.updated === 1 ? '' : 's'}. I’ve updated your reminders.`;
+    return `I checked ${vuSourceLabel()} and found ${parts} academic item${result.created + result.updated === 1 ? '' : 's'}. I’ve saved the important dates for you.`;
   },
-  syncFailureNotice: 'I couldn’t update your VU quiz and assignment deadlines today. Please check Classic To Do directly; I’ll try again at the next scheduled check.',
+  syncFailureNotice: `I couldn’t update ${vuSourceLabel()} today. I’ll try again at the next scheduled check.`,
 };
 
 const nfcPlugin: UniversityPlugin = {
