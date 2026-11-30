@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+process.env.GEMINI_API_KEY = 'test-key';
+process.env.DATABASE_PATH = ':memory:';
+
 const { UniversityPluginRegistry } = await import('../src/universities/plugin.ts');
+const { universityPlugins } = await import('../src/universities/builtins.ts');
 
 test('registry isolates plugin capability state and lifecycle', async () => {
   const calls = [];
@@ -26,4 +30,9 @@ test('registry rejects duplicate IDs and unsupported state updates', () => {
   registry.register(plugin);
   assert.throws(() => registry.register(plugin), /already registered/);
   assert.throws(() => registry.setCapability('test-university', { capability: 'fees', state: 'available', lastSuccessAt: null, lastFailureAt: null, limitation: null }), /does not support/);
+});
+
+test('built-in manifests expose only their declared capabilities', () => {
+  assert.deepEqual(universityPlugins.plugin('vu').capabilities, ['assignments', 'quizzes']);
+  assert.equal(universityPlugins.capability('nfc-iet', 'results').state, 'unsupported');
 });
