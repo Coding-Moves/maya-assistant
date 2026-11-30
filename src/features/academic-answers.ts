@@ -40,21 +40,12 @@ function taskIntent(question: string): TaskIntent {
   return 'pending';
 }
 
-function sourceLabel(source: string | null): string {
-  if (source === 'vu-classic-todo') return 'VU';
-  if (source === 'nfc-cms' || source === 'nfc-public-news') return 'NFC-IET';
-  if (source === 'owner-report') return 'you';
-  if (source?.startsWith('academic-event:vu')) return 'VU';
-  if (source?.startsWith('academic-event:nfc')) return 'NFC-IET';
-  return 'WhatsApp';
-}
-
 function taskLine(task: TaskWithSource): string {
   const title = `${task.subject ? `${task.subject} — ` : ''}${task.title}`;
   const when = task.dueAt === null ? 'no deadline recorded'
     : task.duePrecision === 'date' ? `due ${formatInTimezone(new Date(task.dueAt), { dateStyle: 'medium' })}`
       : `due ${formatInTimezone(new Date(task.dueAt))}`;
-  return `• *${title}* — ${when} (${sourceLabel(task.source)})`;
+  return `• *${title}*\n  ${when[0]!.toLocaleUpperCase()}${when.slice(1)}`;
 }
 
 function cachedSourceNote(question: string): string {
@@ -102,7 +93,7 @@ export function answerAcademicQuestion(question: string, now = new Date()): { te
   const overdue = tasks.filter(({ status }) => status === 'expired');
   const completed = tasks.filter(({ status }) => status === 'done');
   const active = tasks.filter(({ status }) => status === 'open');
-  const sections = [active.length ? `Here’s what you have ${label}:\n\n${active.map(taskLine).join('\n')}` : ''];
+  const sections = [active.length ? `For ${label}:\n${active.map(taskLine).join('\n')}` : ''];
   if (completed.length) sections.push(`Completed:\n${completed.map(taskLine).join('\n')}`);
   if (overdue.length) sections.push(`Still marked *expired* — not completed:\n${overdue.map(taskLine).join('\n')}`);
   return { text: `${sections.filter(Boolean).join('\n\n')}${cachedSourceNote(question)}`, tasks };

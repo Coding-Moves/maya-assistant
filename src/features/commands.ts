@@ -23,6 +23,18 @@ async function sentOutcome(send: typeof sendToOwner, text: string, outcome: Owne
   return await send(text) ? outcome : 'failed';
 }
 
+function friendlyTaskDue(task: ReturnType<typeof openTasks>[number]): string {
+  if (!task.dueAt) return 'No deadline recorded';
+  if (task.duePrecision === 'date') return `Due ${formatTaskDue(task).replace(' (time not specified)', '')}`;
+  return `Due ${formatTaskDue(task)}`;
+}
+
+function friendlyTaskList(tasks: ReturnType<typeof openTasks>): string {
+  if (tasks.length === 0) return "You're all caught up. No open tasks right now 🌿";
+  return `Here’s what’s on your list:\n${tasks.map((task) =>
+    `• *${task.subject ? `${task.subject} — ` : ''}${task.title}*\n  ${friendlyTaskDue(task)}`).join('\n')}`;
+}
+
 export async function handleOwnerText(
   text: string,
   send: typeof sendToOwner = sendToOwner,
@@ -107,13 +119,7 @@ export async function handleOwnerText(
     const tasks = openTasks();
     const taskText =
       config.BOT_MODE === 'separate'
-        ? tasks.length === 0
-          ? "You're all caught up. No open tasks right now 🌿"
-          : tasks.length === 1
-            ? `You have ${tasks[0]!.subject ? `${tasks[0]!.subject} — ` : ''}${tasks[0]!.title}${tasks[0]!.dueAt ? ` due ${formatTaskDue(tasks[0]!)}` : ' on your list'}. To tick it off, send done ${tasks[0]!.id}.`
-            : tasks.length === 2
-              ? `You have ${tasks.map((task) => `${task.subject ? `${task.subject} — ` : ''}${task.title}${task.dueAt ? ` due ${formatTaskDue(task)}` : ''}`).join(' and ')} coming up. To tick one off, send done ${tasks[0]!.id} or done ${tasks[1]!.id}.`
-            : `Here's what you have coming up:\n${tasks.map((task) => `• ${task.subject ? `${task.subject} — ` : ''}${task.title}${task.dueAt ? ` — ${formatTaskDue(task)}` : ''} (done ${task.id})`).join('\n')}`
+        ? friendlyTaskList(tasks)
         : tasks.length === 0
           ? 'No open tasks.'
           : tasks

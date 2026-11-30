@@ -27,6 +27,8 @@ test('natural task wording uses the same Asia/Karachi day and never invents a da
     assert.equal(answer.tasks.map(({ id }) => id).join(','), String(today));
     assert.match(answer.text, /CS301 — Quiz 2/);
     assert.doesNotMatch(answer.text, /11:59|at 11:/);
+    assert.doesNotMatch(answer.text, /\(WhatsApp\)|\[|\]/);
+    assert.match(answer.text, /\n {2}Due /);
   }
 });
 

@@ -32,13 +32,15 @@ test('separate commands sound friendly and name the completed task', async () =>
   assert.equal(openTasks().some((task) => task.id === id), false);
 });
 
-test('two tasks are described in a short sentence', async () => {
+test('task lists use a clean WhatsApp layout instead of a dense sentence', async () => {
   const first = createTask({ type: 'quiz', title: 'Math quiz' });
   const second = createTask({ type: 'assignment', title: 'Essay' });
   const replies = [];
   await handleOwnerText('tasks', async (text) => { replies.push(text); return true; });
-  assert.match(replies[0], /Math quiz and Essay coming up/);
-  assert.doesNotMatch(replies[0], /•|\n/);
+  assert.match(replies[0], /^Here’s what’s on your list:/);
+  assert.match(replies[0], /• \*Math quiz\*\n {2}No deadline recorded/);
+  assert.match(replies[0], /• \*Essay\*\n {2}No deadline recorded/);
+  assert.doesNotMatch(replies[0], /\(|\)|\[/);
   markDone(first);
   markDone(second);
 });
@@ -52,8 +54,8 @@ test('separate digest reads like a caring reminder', async () => {
   }), true);
   assert.match(replies[0], /Good morning Muawiya/);
   assert.match(replies[0], /Morning quiz/);
-  assert.match(replies[0], /Take care, and handle it one step at a time/);
-  assert.match(replies[0], /\n\n• \*Morning quiz\*/);
+  assert.match(replies[0], /You’ve got this/);
+  assert.match(replies[0], /\n• \*Morning quiz\*/);
   assert.doesNotMatch(replies[0], /#\d/);
 });
 
@@ -67,4 +69,6 @@ test('separate weekly plan asks for a short caring message', async () => {
   assert.match(prompt, /Muawiya/);
   assert.match(prompt, /caring older sister/);
   assert.match(prompt, /Essay/);
+  assert.match(prompt, /one task per • bullet/);
+  assert.match(prompt, /brackets, numbered lists, tables/);
 });

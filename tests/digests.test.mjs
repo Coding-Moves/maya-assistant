@@ -87,9 +87,10 @@ test('separate reminders use a readable WhatsApp layout with a bullet per task',
   const second = createTask({ type: 'assignment', subject: 'MTH404', title: 'Assignment 2', dueAt: '2026-06-02T07:00:00Z', duePrecision: 'date' });
   const sent = [];
   await runDigest('morning', new Date('2026-06-02T04:00:00Z'), async (text) => { sent.push(text); return true; });
-  assert.match(sent.at(-1), /^Good morning[^\n]*\n\nJust a gentle reminder for today:\n\n• \*CS301 — Quiz 5\*/);
+  assert.match(sent.at(-1), /^Good morning[^\n]*\nFor today:\n• \*CS301 — Quiz 5\*/);
   assert.match(sent.at(-1), /\n• \*MTH404 — Assignment 2\* is due today\./);
-  assert.match(sent.at(-1), /\n\nTake care, and handle it one step at a time\.$/);
+  assert.match(sent.at(-1), /\nYou’ve got this\.$/);
+  assert.doesNotMatch(sent.at(-1), /\(|\)|\[/);
   assert.equal(openTasks().find(({ id }) => id === first)?.remindedMorning, 1);
   assert.equal(openTasks().find(({ id }) => id === second)?.remindedMorning, 1);
 });

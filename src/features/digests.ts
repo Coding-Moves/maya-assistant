@@ -57,5 +57,5 @@ function warmDigest(period: DigestPeriod, tasks: ReturnType<typeof openTasks>): 
       : `is due ${when} at ${formatInTimezone(new Date(task.dueAt!), { timeStyle: 'short' })}.`;
     return `• ${title} ${time}`;
   });
-  return `${greeting}\n\nJust a gentle reminder for ${when}:\n\n${items.join('\n')}\n\nTake care, and handle it one step at a time.`;
+  return `${greeting}\nFor ${when}:\n${items.join('\n')}\nYou’ve got this.`;
 }
