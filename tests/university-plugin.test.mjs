@@ -13,6 +13,7 @@ test('registry isolates plugin capability state and lifecycle', async () => {
   const registry = new UniversityPluginRegistry();
   registry.register({ id: 'test-university', version: '1.0.0', displayName: 'Test University',
     institutions: ['TEST'], capabilities: ['assignments'], configure: () => calls.push('configure'),
+    compatibility: { core: '^0.1.0' }, configuration: [{ key: 'TEST_TOKEN_SECRET_REF', required: true, secret: true, description: 'Secret reference only' }],
     start: async () => { calls.push('start'); }, stop: async () => { calls.push('stop'); },
     isEnabled: () => true, schedule: { cron: '0 1 * * *', jobName: 'maya-test-university' },
     sync: async () => ({ created: 1, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable' });
@@ -25,6 +26,15 @@ test('registry isolates plugin capability state and lifecycle', async () => {
   registry.setCapability('test-university', { capability: 'assignments', state: 'available',
     lastSuccessAt: '2026-11-30T00:00:00.000Z', lastFailureAt: null, limitation: null });
   assert.equal(registry.capability('test-university', 'assignments').state, 'available');
+  registry.setCapability('test-university', { capability: 'assignments', state: 'needs-configuration',
+    lastSuccessAt: null, lastFailureAt: null, limitation: 'Student identity reference is missing' });
+  assert.equal(registry.capability('test-university', 'assignments').state, 'needs-configuration');
+  registry.setCapability('test-university', { capability: 'assignments', state: 'stale',
+    lastSuccessAt: '2026-11-20T00:00:00.000Z', lastFailureAt: null, limitation: 'Last check is old' });
+  assert.equal(registry.capability('test-university', 'assignments').state, 'stale');
+  registry.setCapability('test-university', { capability: 'assignments', state: 'failed',
+    lastSuccessAt: null, lastFailureAt: '2026-11-30T00:00:00.000Z', limitation: 'Portal error' });
+  assert.equal(registry.capability('test-university', 'assignments').state, 'failed');
   await registry.stop('test-university');
   assert.deepEqual(calls, ['configure', 'start', 'configure', 'stop']);
 });
@@ -33,6 +43,7 @@ test('registry rejects duplicate IDs and unsupported state updates', () => {
   const registry = new UniversityPluginRegistry();
   const plugin = { id: 'test-university', version: '1.0.0', displayName: 'Test University',
     institutions: ['TEST'], capabilities: ['quizzes'], configure: () => undefined,
+    compatibility: { core: '^0.1.0' }, configuration: [],
     start: async () => undefined, stop: async () => undefined, isEnabled: () => true,
     schedule: { cron: '0 1 * * *', jobName: 'maya-test-university' },
     sync: async () => ({ created: 0, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable' };
@@ -51,6 +62,7 @@ test('scheduler can run a third university plugin without core changes', async (
   const plugin = {
     id: 'third-university', version: '1.0.0', displayName: 'Third University', institutions: ['THIRD'],
     capabilities: ['assignments'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
+    compatibility: { core: '^0.1.0' }, configuration: [],
     isEnabled: () => true, schedule: { cron: '15 8 * * *', jobName: 'maya-third-university' },
     sync: async () => ({ created: 0, updated: 0, unchanged: 0 }), syncNotice: () => null, syncFailureNotice: 'Unavailable',
   };

@@ -10,6 +10,12 @@ export const universityPlugins = new UniversityPluginRegistry();
 const vuPlugin: UniversityPlugin = {
   id: 'vu', version: '1.0.0', displayName: 'Virtual University of Pakistan', institutions: ['VU'],
   capabilities: ['assignments', 'quizzes'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
+  compatibility: { core: '^0.1.0' },
+  configuration: [
+    { key: 'VU_LMS_SYNC', required: false, secret: false, description: 'Enable scheduled read-only checks' },
+    { key: 'VU_STUDENT_ID_SECRET_OCID', required: true, secret: true, description: 'Reference to the student ID secret' },
+    { key: 'VU_PASSWORD_SECRET_OCID', required: true, secret: true, description: 'Reference to the password secret' },
+  ],
   isEnabled: () => config.VU_LMS_SYNC,
   schedule: { cron: config.VU_SYNC_CRON, jobName: 'maya-vu-classic-todo' },
   sync: syncVuClassicTodo,
@@ -24,6 +30,12 @@ const vuPlugin: UniversityPlugin = {
 const nfcPlugin: UniversityPlugin = {
   id: 'nfc-iet', version: '1.0.0', displayName: 'NFC Institute of Engineering and Technology', institutions: ['NFC-IET'],
   capabilities: ['assignments'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
+  compatibility: { core: '^0.1.0' },
+  configuration: [
+    { key: 'NFC_CMS_SYNC', required: false, secret: false, description: 'Enable scheduled read-only checks' },
+    { key: 'NFC_STUDENT_ID_SECRET_OCID', required: true, secret: true, description: 'Reference to the student ID secret' },
+    { key: 'NFC_PASSWORD_SECRET_OCID', required: true, secret: true, description: 'Reference to the password secret' },
+  ],
   isEnabled: () => config.NFC_CMS_SYNC,
   schedule: { cron: config.NFC_SYNC_CRON, jobName: 'maya-nfc-assignments' },
   sync: syncNfcAssignments,

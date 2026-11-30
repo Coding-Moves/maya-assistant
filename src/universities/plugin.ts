@@ -31,12 +31,40 @@ export interface UniversityPluginSchedule {
   jobName: string;
 }
 
+/** Metadata only. Secret values stay in the configured secret store. */
+export interface PluginConfigurationField {
+  key: string;
+  required: boolean;
+  secret: boolean;
+  description: string;
+}
+
+export interface PluginCompatibility {
+  core: string;
+}
+
+/** The normalized evidence a portal adapter may emit into the core task pipeline. */
+export interface AcademicPluginOutput {
+  externalId: string;
+  capability: AcademicCapability;
+  title: string;
+  source: string;
+  observedAt: string;
+  effectiveAt: string | null;
+  dueAt: string | null;
+  confidence: 'verified' | 'reported' | 'uncertain';
+  cursor: string | null;
+  rateLimit: { retryAfterMs: number | null; remaining: number | null } | null;
+}
+
 export interface UniversityPlugin {
   id: string;
   version: string;
   displayName: string;
   institutions: readonly string[];
   capabilities: readonly AcademicCapability[];
+  compatibility: PluginCompatibility;
+  configuration: readonly PluginConfigurationField[];
   configure(): Promise<void> | void;
   start(): Promise<void>;
   stop(): Promise<void>;
@@ -60,7 +88,7 @@ export class UniversityPluginRegistry {
   register(plugin: UniversityPlugin): void {
     const id = checkedId(plugin.id);
     if (!/^\d+\.\d+\.\d+$/u.test(plugin.version)) throw new Error('Plugin version must be semantic versioning');
-    if (!plugin.displayName.trim() || plugin.institutions.length === 0 || plugin.capabilities.length === 0)
+    if (!plugin.displayName.trim() || plugin.institutions.length === 0 || plugin.capabilities.length === 0 || !plugin.compatibility.core.trim())
       throw new Error('Plugin identity and capabilities are required');
     if (this.#plugins.has(id)) throw new Error(`Plugin ${id} is already registered`);
     this.#plugins.set(id, plugin);
