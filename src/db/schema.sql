@@ -385,6 +385,7 @@ CREATE TABLE IF NOT EXISTS academic_events (
   title TEXT NOT NULL,
   details TEXT,
   source_url TEXT,
+  audience_json TEXT NOT NULL DEFAULT '{}',
   published_at TEXT,
   effective_at TEXT,
   due_at TEXT,
@@ -402,6 +403,16 @@ CREATE INDEX IF NOT EXISTS idx_academic_events_notify ON academic_events(state, 
 CREATE TABLE IF NOT EXISTS academic_event_preferences (
   category TEXT PRIMARY KEY,
   enabled INTEGER NOT NULL CHECK (enabled IN (0, 1)),
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS academic_event_profile (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  universities_json TEXT NOT NULL DEFAULT '[]',
+  programs_json TEXT NOT NULL DEFAULT '[]',
+  semesters_json TEXT NOT NULL DEFAULT '[]',
+  courses_json TEXT NOT NULL DEFAULT '[]',
+  campuses_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL
 );
 

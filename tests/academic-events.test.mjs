@@ -6,7 +6,7 @@ process.env.DATABASE_PATH = ':memory:';
 
 const { db } = await import('../src/db/client.ts');
 const { migrate } = await import('../src/db/migrate.ts');
-const { upsertAcademicEvent, setAcademicEventPreference, notificationCandidates } = await import('../src/db/repos/academic-events.ts');
+const { upsertAcademicEvent, setAcademicEventPreference, setAcademicEventProfile, notificationCandidates } = await import('../src/db/repos/academic-events.ts');
 const { sendAcademicEventNotifications } = await import('../src/features/academic-events.ts');
 const { openTasks } = await import('../src/db/repos/tasks.ts');
 migrate();
@@ -36,6 +36,14 @@ test('unverified and cancelled events do not notify', () => {
   upsertAcademicEvent({ source: 'test', externalId: 'uncertain', category: 'exam', title: 'Rumoured exam', observedAt, verification: 'uncertain' });
   upsertAcademicEvent({ source: 'test', externalId: 'cancelled', category: 'exam', title: 'Cancelled exam', observedAt, verification: 'verified', state: 'cancelled' });
   assert.equal(notificationCandidates().some(({ title }) => /exam/i.test(title)), false);
+});
+
+test('audience relevance filters notices by the configured academic profile', () => {
+  setAcademicEventProfile({ universities: ['NFC-IET'], programs: ['BS AI'], semesters: ['5'] });
+  upsertAcademicEvent({ source: 'test', externalId: 'matching', category: 'exam', title: 'BS AI exam', observedAt, verification: 'verified', audience: { universities: ['NFC-IET'], programs: ['BS AI'], semesters: ['5'] } });
+  upsertAcademicEvent({ source: 'test', externalId: 'other-program', category: 'exam', title: 'Civil exam', observedAt, verification: 'verified', audience: { universities: ['NFC-IET'], programs: ['Civil'] } });
+  assert.equal(notificationCandidates().some(({ title }) => title === 'BS AI exam'), true);
+  assert.equal(notificationCandidates().some(({ title }) => title === 'Civil exam'), false);
 });
 
 test('verified actionable events create, revise, and cancel a linked task', () => {

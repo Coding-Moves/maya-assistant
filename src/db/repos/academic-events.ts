@@ -3,15 +3,17 @@ import { db } from '../client.js';
 import { normalizeUtcIso } from '../../utils/time.js';
 
 export type AcademicEventCategory = 'fee' | 'result' | 'scholarship' | 'exam' | 'registration' | 'calendar' | 'announcement' | 'assignment' | 'quiz';
+export interface AcademicAudience { universities?: string[]; programs?: string[]; semesters?: string[]; courses?: string[]; campuses?: string[]; }
 export interface AcademicEventInput {
   source: string; externalId: string; category: AcademicEventCategory; title: string;
   details?: string | null; sourceUrl?: string | null; publishedAt?: string | null;
   effectiveAt?: string | null; dueAt?: string | null; observedAt: string;
-  verification: 'verified' | 'reported' | 'uncertain'; state?: 'active' | 'cancelled';
+  verification: 'verified' | 'reported' | 'uncertain'; state?: 'active' | 'cancelled'; audience?: AcademicAudience;
 }
 export interface AcademicEvent extends Required<Omit<AcademicEventInput, 'details' | 'sourceUrl' | 'publishedAt' | 'effectiveAt' | 'dueAt' | 'state'>> {
   id: number; details: string | null; sourceUrl: string | null; publishedAt: string | null;
   effectiveAt: string | null; dueAt: string | null; state: 'active' | 'cancelled'; revisionHash: string;
+  audience: AcademicAudience;
 }
 const critical = new Set<AcademicEventCategory>(['fee', 'registration', 'exam', 'assignment', 'quiz']);
 const timestamp = (value: string | null | undefined) => value == null ? null : normalizeUtcIso(value);
@@ -40,24 +42,30 @@ function syncActionableTask(input: AcademicEventInput): void {
 
 function revision(input: AcademicEventInput): string {
   return createHash('sha256').update(JSON.stringify({ category: input.category, title: input.title, details: input.details ?? null,
-    sourceUrl: input.sourceUrl ?? null, effectiveAt: input.effectiveAt ?? null, dueAt: input.dueAt ?? null, state: input.state ?? 'active' })).digest('hex');
+    sourceUrl: input.sourceUrl ?? null, effectiveAt: input.effectiveAt ?? null, dueAt: input.dueAt ?? null, state: input.state ?? 'active', audience: input.audience ?? {} })).digest('hex');
 }
+const normalizeAudience = (audience: AcademicAudience | undefined) => JSON.stringify(Object.fromEntries(
+  (Object.entries(audience ?? {}) as [keyof AcademicAudience, string[] | undefined][])
+    .map(([key, values]) => [key, [...new Set((values ?? []).map((value: string) => value.trim().toLowerCase()).filter(Boolean))].sort()]),
+));
+const parseAudience = (value: string): AcademicAudience => JSON.parse(value) as AcademicAudience;
+const overlap = (left: string[] | undefined, right: string[]) => !left?.length || left.some((value) => right.includes(value.toLowerCase()));
 
 function applyAcademicEvent(input: AcademicEventInput): { id: number; changed: boolean } {
   if (!input.source.trim() || !input.externalId.trim() || !input.title.trim()) throw new RangeError('Academic event identity and title are required');
   const observedAt = normalizeUtcIso(input.observedAt); const hash = revision(input); const existing = db.prepare<[string, string], { id: number; revisionHash: string }>(
     'SELECT id, revision_hash AS revisionHash FROM academic_events WHERE source = ? AND external_id = ?',
   ).get(input.source, input.externalId);
-  const values = [input.category, input.title.slice(0, 500), input.details?.slice(0, 8000) ?? null, input.sourceUrl ?? null,
+  const values = [input.category, input.title.slice(0, 500), input.details?.slice(0, 8000) ?? null, input.sourceUrl ?? null, normalizeAudience(input.audience),
     timestamp(input.publishedAt), timestamp(input.effectiveAt), timestamp(input.dueAt), observedAt, input.verification, hash, input.state ?? 'active'];
   if (!existing) {
-    const result = db.prepare(`INSERT INTO academic_events (source, external_id, category, title, details, source_url, published_at, effective_at, due_at, observed_at, verification, revision_hash, state, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.source, input.externalId, ...values, now(), now());
+    const result = db.prepare(`INSERT INTO academic_events (source, external_id, category, title, details, source_url, audience_json, published_at, effective_at, due_at, observed_at, verification, revision_hash, state, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.source, input.externalId, ...values, now(), now());
     const id = Number(result.lastInsertRowid);
     syncActionableTask(input);
     return { id, changed: true };
   }
-  db.prepare(`UPDATE academic_events SET category=?, title=?, details=?, source_url=?, published_at=?, effective_at=?, due_at=?, observed_at=?, verification=?, revision_hash=?, state=?, updated_at=? WHERE id=?`)
+  db.prepare(`UPDATE academic_events SET category=?, title=?, details=?, source_url=?, audience_json=?, published_at=?, effective_at=?, due_at=?, observed_at=?, verification=?, revision_hash=?, state=?, updated_at=? WHERE id=?`)
     .run(...values, now(), existing.id);
   if (existing.revisionHash !== hash) syncActionableTask(input);
   return { id: existing.id, changed: existing.revisionHash !== hash };
@@ -72,14 +80,26 @@ export function setAcademicEventPreference(category: AcademicEventCategory, enab
   db.prepare(`INSERT INTO academic_event_preferences (category, enabled, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(category) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at`).run(category, enabled ? 1 : 0, now());
 }
+export function setAcademicEventProfile(profile: AcademicAudience): void {
+  const value = parseAudience(normalizeAudience(profile));
+  db.prepare(`INSERT INTO academic_event_profile (id, universities_json, programs_json, semesters_json, courses_json, campuses_json, updated_at)
+    VALUES (1, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET universities_json=excluded.universities_json, programs_json=excluded.programs_json, semesters_json=excluded.semesters_json, courses_json=excluded.courses_json, campuses_json=excluded.campuses_json, updated_at=excluded.updated_at`)
+    .run(JSON.stringify(value.universities ?? []), JSON.stringify(value.programs ?? []), JSON.stringify(value.semesters ?? []), JSON.stringify(value.courses ?? []), JSON.stringify(value.campuses ?? []), now());
+}
+function relevant(event: AcademicEvent): boolean {
+  const profile = db.prepare<[], { universities: string; programs: string; semesters: string; courses: string; campuses: string }>('SELECT universities_json AS universities, programs_json AS programs, semesters_json AS semesters, courses_json AS courses, campuses_json AS campuses FROM academic_event_profile WHERE id=1').get();
+  if (!profile) return Object.values(event.audience).every((values) => !values?.length);
+  return overlap(event.audience.universities, JSON.parse(profile.universities) as string[]) && overlap(event.audience.programs, JSON.parse(profile.programs) as string[]) && overlap(event.audience.semesters, JSON.parse(profile.semesters) as string[]) && overlap(event.audience.courses, JSON.parse(profile.courses) as string[]) && overlap(event.audience.campuses, JSON.parse(profile.campuses) as string[]);
+}
 
 export function notificationCandidates(limit = 10): AcademicEvent[] {
-  return db.prepare<[number], AcademicEvent>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl,
+  const events = db.prepare<[number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
     published_at AS publishedAt, effective_at AS effectiveAt, due_at AS dueAt, observed_at AS observedAt, verification, state, revision_hash AS revisionHash
     FROM academic_events e WHERE state = 'active' AND verification = 'verified'
     AND NOT EXISTS (SELECT 1 FROM academic_event_notifications n WHERE n.event_id=e.id AND n.revision_hash=e.revision_hash)
     AND (e.category IN ('fee','registration','exam','assignment','quiz') OR COALESCE((SELECT enabled FROM academic_event_preferences p WHERE p.category=e.category), 0) = 1)
-    ORDER BY e.due_at IS NULL, e.due_at, e.id LIMIT ?`).all(limit);
+    ORDER BY e.due_at IS NULL, e.due_at, e.id LIMIT ?`).all(limit * 4);
+  return events.map(({ audienceJson, ...event }) => ({ ...event, audience: parseAudience(audienceJson) })).filter(relevant).slice(0, limit);
 }
 export function markAcademicEventNotified(event: AcademicEvent): boolean {
   return db.prepare('INSERT OR IGNORE INTO academic_event_notifications (event_id, revision_hash, sent_at) VALUES (?, ?, ?)').run(event.id, event.revisionHash, now()).changes === 1;
