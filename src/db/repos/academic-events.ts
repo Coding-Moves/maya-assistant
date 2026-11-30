@@ -27,6 +27,7 @@ function syncActionableTask(input: AcademicEventInput): void {
     db.prepare(`UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'open'`).run(now(), existing.taskId);
     return;
   }
+  if (!relevantAudience(input.audience ?? {})) return;
   if (!eventIsCritical(input.category) || input.verification !== 'verified' || !input.dueAt || input.state === 'cancelled') return;
   const dueAt = normalizeUtcIso(input.dueAt);
   if (!existing) {
@@ -86,26 +87,26 @@ export function setAcademicEventProfile(profile: AcademicAudience): void {
     VALUES (1, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET universities_json=excluded.universities_json, programs_json=excluded.programs_json, semesters_json=excluded.semesters_json, courses_json=excluded.courses_json, campuses_json=excluded.campuses_json, updated_at=excluded.updated_at`)
     .run(JSON.stringify(value.universities ?? []), JSON.stringify(value.programs ?? []), JSON.stringify(value.semesters ?? []), JSON.stringify(value.courses ?? []), JSON.stringify(value.campuses ?? []), now());
 }
-function relevant(event: AcademicEvent): boolean {
+function relevantAudience(audience: AcademicAudience): boolean {
   const profile = db.prepare<[], { universities: string; programs: string; semesters: string; courses: string; campuses: string }>('SELECT universities_json AS universities, programs_json AS programs, semesters_json AS semesters, courses_json AS courses, campuses_json AS campuses FROM academic_event_profile WHERE id=1').get();
-  if (!profile) return Object.values(event.audience).every((values) => !values?.length);
-  return overlap(event.audience.universities, JSON.parse(profile.universities) as string[]) && overlap(event.audience.programs, JSON.parse(profile.programs) as string[]) && overlap(event.audience.semesters, JSON.parse(profile.semesters) as string[]) && overlap(event.audience.courses, JSON.parse(profile.courses) as string[]) && overlap(event.audience.campuses, JSON.parse(profile.campuses) as string[]);
+  if (!profile) return Object.values(audience).every((values) => !values?.length);
+  return overlap(audience.universities, JSON.parse(profile.universities) as string[]) && overlap(audience.programs, JSON.parse(profile.programs) as string[]) && overlap(audience.semesters, JSON.parse(profile.semesters) as string[]) && overlap(audience.courses, JSON.parse(profile.courses) as string[]) && overlap(audience.campuses, JSON.parse(profile.campuses) as string[]);
 }
 
 export function notificationCandidates(limit = 10): AcademicEvent[] {
-  const query = db.prepare<[number, number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
+  const query = db.prepare<[string, number, number], AcademicEvent & { audienceJson: string }>(`SELECT id, source, external_id AS externalId, category, title, details, source_url AS sourceUrl, audience_json AS audienceJson,
     published_at AS publishedAt, effective_at AS effectiveAt, due_at AS dueAt, observed_at AS observedAt, verification, state, revision_hash AS revisionHash
-    FROM academic_events e WHERE state = 'active' AND verification = 'verified'
+    FROM academic_events e WHERE state = 'active' AND verification = 'verified' AND (e.due_at IS NULL OR e.due_at > ?)
     AND NOT EXISTS (SELECT 1 FROM academic_event_notifications n WHERE n.event_id=e.id AND n.revision_hash=e.revision_hash)
     AND (e.category IN ('fee','registration','exam','assignment','quiz') OR COALESCE((SELECT enabled FROM academic_event_preferences p WHERE p.category=e.category), 0) = 1)
     ORDER BY e.due_at IS NULL, e.due_at, e.id LIMIT ? OFFSET ?`);
   const selected: AcademicEvent[] = [];
   const batchSize = 50;
   for (let offset = 0; selected.length < limit; offset += batchSize) {
-    const batch = query.all(batchSize, offset);
+    const batch = query.all(now(), batchSize, offset);
     if (batch.length === 0) break;
     for (const { audienceJson, ...event } of batch) {
-      if (relevant({ ...event, audience: parseAudience(audienceJson) })) selected.push({ ...event, audience: parseAudience(audienceJson) });
+      if (relevantAudience(parseAudience(audienceJson))) selected.push({ ...event, audience: parseAudience(audienceJson) });
       if (selected.length === limit) break;
     }
     if (batch.length < batchSize) break;

@@ -52,6 +52,13 @@ test('irrelevant events cannot starve a later relevant notification', () => {
   assert.equal(notificationCandidates(100).some(({ title }) => title === 'Later BS AI event'), true);
 });
 
+test('irrelevant and already-past actionable events neither notify nor create tasks', () => {
+  upsertAcademicEvent({ source: 'test', externalId: 'wrong-program-task', category: 'assignment', title: 'Civil assignment', dueAt: '2026-12-20T00:00:00.000Z', observedAt, verification: 'verified', audience: { programs: ['Civil'] } });
+  upsertAcademicEvent({ source: 'test', externalId: 'past-fee', category: 'fee', title: 'Past fee challan', dueAt: '2020-01-01T00:00:00.000Z', observedAt, verification: 'verified' });
+  assert.equal(openTasks().some(({ title }) => title === 'Civil assignment'), false);
+  assert.equal(notificationCandidates().some(({ title }) => title === 'Past fee challan'), false);
+});
+
 test('verified actionable events create, revise, and cancel a linked task', () => {
   const event = { source: 'test', externalId: 'registration-1', category: 'registration', title: 'Spring registration', dueAt: '2026-12-10T00:00:00.000Z', observedAt, verification: 'verified' };
   upsertAcademicEvent(event);
