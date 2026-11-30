@@ -85,8 +85,10 @@ export function answerAcademicQuestion(question: string, now = new Date()): { te
     return { text: `I don’t see any ${asksForCompleted(question) ? '' : 'open '}academic tasks due ${label}.${cachedSourceNote(question)}`.trim(), tasks: [] };
   }
   const overdue = tasks.filter(({ status }) => status === 'expired');
+  const completed = tasks.filter(({ status }) => status === 'done');
   const active = tasks.filter(({ status }) => status === 'open');
   const sections = [active.length ? `Here’s what you have ${label}:\n\n${active.map(taskLine).join('\n')}` : ''];
+  if (completed.length) sections.push(`Completed:\n${completed.map(taskLine).join('\n')}`);
   if (overdue.length) sections.push(`Still marked *expired* — not completed:\n${overdue.map(taskLine).join('\n')}`);
   return { text: `${sections.filter(Boolean).join('\n\n')}${cachedSourceNote(question)}`, tasks };
 }

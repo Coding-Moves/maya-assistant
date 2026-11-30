@@ -37,11 +37,15 @@ test('tomorrow, upcoming and expired task answers stay distinct', () => {
   assert.match(tomorrow.text, /MTH404 — Assignment 1/);
   const expiredId = createTask({ type: 'quiz', subject: 'CS301', title: 'Old quiz', dueAt: '2026-12-01T10:00:00.000Z' });
   db.prepare("UPDATE tasks SET status='expired' WHERE id=?").run(expiredId);
+  const doneId = createTask({ type: 'assignment', subject: 'MTH404', title: 'Finished work', dueAt: '2026-12-01T11:00:00.000Z' });
+  db.prepare("UPDATE tasks SET status='done' WHERE id=?").run(doneId);
   const upcoming = answerAcademicQuestion('Any upcoming academic work?', now);
   assert.ok(upcoming);
   assert.doesNotMatch(upcoming.text, /Old quiz/);
   const completed = answerAcademicQuestion('What completed tasks do I have this week?', now);
   assert.ok(completed);
+  assert.match(completed.text, /Finished work/);
+  assert.match(completed.text, /Completed:/);
   assert.match(completed.text, /Old quiz/);
   assert.match(completed.text, /expired/);
 });

@@ -52,7 +52,8 @@ test('separate digest reads like a caring reminder', async () => {
   }), true);
   assert.match(replies[0], /Good morning Muawiya/);
   assert.match(replies[0], /Morning quiz/);
-  assert.match(replies[0], /You've got this/);
+  assert.match(replies[0], /Take care, and handle it one step at a time/);
+  assert.match(replies[0], /\n\n• \*Morning quiz\*/);
   assert.doesNotMatch(replies[0], /#\d/);
 });
 
