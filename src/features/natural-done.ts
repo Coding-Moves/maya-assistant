@@ -19,12 +19,17 @@ function label(task: Task): string {
 function namedMatches(name: string, tasks: Task[]): Task[] {
   const needle = normalize(name);
   if (!needle || ['it', 'this', 'that', 'one', 'ye', 'wo', 'یہ', 'وہ'].includes(needle)) return [];
-  const words = needle.split(' ');
+  // Completion wording often includes a time filler ("done today CS quiz").
+  // It narrows neither the course nor the task, so it must not make a clear
+  // course/title match fail.
+  const ignored = new Set(['today', 'tomorrow', 'yesterday', 'the', 'my', 'a', 'an', 'ka', 'ki', 'kaam', 'aj', 'aaj']);
+  const words = needle.split(' ').filter((word) => !ignored.has(word));
   return tasks.filter((task) => {
     const title = normalize(task.title);
     const full = normalize(`${task.subject ?? ''} ${task.type} ${task.title}`).split(' ');
     return title === needle || words.every((word) =>
-      full.some((part) => part === word || (/^\d{3,}$/u.test(word) && part.endsWith(word))));
+      full.some((part) => part === word || (/^\d{3,}$/u.test(word) && part.endsWith(word)) ||
+        (/^[a-z]{2,4}\d{3,}$/iu.test(part) && /^[a-z]{2,4}$/iu.test(word) && part.startsWith(word))));
   });
 }
 
@@ -88,6 +93,11 @@ export function noteDiscussedTask(answer: string): void {
   const matches = tasks.filter((task) => said.includes(` ${normalize(task.title)} `) &&
     (!task.subject || said.includes(` ${normalize(task.subject)} `)));
   discussed = matches.length === 1 ? { id: matches[0]!.id, at: Date.now() } : null;
+}
+
+/** A deterministic task list/plan can establish the same short-lived reference as an AI answer. */
+export function noteDiscussedTasks(tasks: readonly Pick<Task, 'id'>[]): void {
+  discussed = tasks.length === 1 ? { id: tasks[0]!.id, at: Date.now() } : null;
 }
 
 export function clearCompletionContext(): void {

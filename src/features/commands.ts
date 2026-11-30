@@ -6,7 +6,8 @@ import { recordTaskObservation } from '../db/repos/task-observations.js';
 import { runJob } from '../scheduler/jobs.js';
 import { formatTaskDue } from '../utils/time.js';
 import { ask } from './ask.js';
-import { clearCompletionContext, handleNaturalDone } from './natural-done.js';
+import { clearCompletionContext, handleNaturalDone, noteDiscussedTasks } from './natural-done.js';
+import { answerAcademicQuestion } from './academic-answers.js';
 import { handleMemoryShortcut } from './memory.js';
 import { handleNaturalMemory } from './memory-intent.js';
 import { getOwnerChatJid } from '../channels/whatsapp/identity.js';
@@ -174,6 +175,19 @@ export async function handleOwnerText(
   if (/^debug(?:\s|$)/i.test(input)) {
     await send('Developer controls start with /. Try /debug morning.');
     return;
+  }
+
+  if (config.BOT_MODE === 'separate') {
+    const academic = answerAcademicQuestion(input);
+    if (academic !== null) {
+      const delivered = await send(academic.text);
+      if (delivered) noteDiscussedTasks(academic.tasks);
+      return;
+    }
+    if (/\b(?:headline|headlines|news)\b/iu.test(input)) {
+      await send('Do you mean a short summary of your day or recent group updates? I don’t have live news access right now, but I can help with either of those.');
+      return;
+    }
   }
 
   await answer(input, undefined, undefined, undefined, undefined, replyToRef, quotedMessage);
