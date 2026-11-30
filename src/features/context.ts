@@ -34,6 +34,13 @@ export function recordOwnerReplyRef(text: string, messageId: string | null | und
   }
 }
 
+/** Returns the short-lived WhatsApp id for a reply Maya has just sent. */
+export function ownerReplyRefFor(text: string): string | null {
+  const entry = outgoingReplyRefs.get(text);
+  if (!entry || entry.at < Date.now() - outboundRefTtlMs) return null;
+  return entry.id;
+}
+
 function recentDialogue(now: Date, replyToRef: string | null = null, limit = 3): Dialogue[] {
   if (!config.OWNER_JID) return [];
   const since = new Date(now.getTime() - dialogueMs).toISOString();

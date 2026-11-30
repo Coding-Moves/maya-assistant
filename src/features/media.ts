@@ -23,6 +23,7 @@ const separateGroupPdfLimit = 2_000_000;
 
 export class MediaTooLargeError extends Error {}
 export class MediaTypeMismatchError extends Error {}
+export class MediaEmptyError extends Error {}
 
 function validateMediaSignature(bytes: Buffer, mimeType: string): void {
   const matches = mimeType === 'image/jpeg' ? bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
@@ -129,7 +130,7 @@ export async function readMediaBytes(
     if (size > limit) throw new MediaTooLargeError('Media exceeds size limit');
     chunks.push(Buffer.from(chunk));
   }
-  if (size === 0) throw new Error('Media download was empty');
+  if (size === 0) throw new MediaEmptyError('Media download was empty');
   const bytes = Buffer.concat(chunks);
   if (config.BOT_MODE === 'separate') validateMediaSignature(bytes, details.mimeType);
   return bytes;

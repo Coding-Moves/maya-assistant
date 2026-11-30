@@ -50,12 +50,12 @@ function warmDigest(period: DigestPeriod, tasks: ReturnType<typeof openTasks>): 
   const greeting = period === 'morning'
     ? `Good morning${config.OWNER_NAME ? ` ${config.OWNER_NAME}` : ''} ☀️`
     : 'Good evening 🌙';
-  const items = tasks.map((task) =>
-    `${task.subject ? `${task.subject} — ` : ''}${task.title}${task.duePrecision === 'date' ? ' (time not specified)' : ` at ${formatInTimezone(new Date(task.dueAt!), { timeStyle: 'short' })}`}`,
-  );
-  if (items.length === 1)
-    return `${greeting} Just a gentle reminder — your ${items[0]} is ${when}. You've got this!`;
-  if (items.length === 2)
-    return `${greeting} A gentle reminder for ${when}: ${items[0]}, and ${items[1]}. You've got this!`;
-  return `${greeting} Here's what's coming up ${when}:\n${items.map((item) => `• ${item}`).join('\n')}\nYou've got this!`;
+  const items = tasks.map((task) => {
+    const title = `*${task.subject ? `${task.subject} — ` : ''}${task.title}*`;
+    const time = task.duePrecision === 'date'
+      ? `is due ${when}.`
+      : `is due ${when} at ${formatInTimezone(new Date(task.dueAt!), { timeStyle: 'short' })}.`;
+    return `• ${title} ${time}`;
+  });
+  return `${greeting}\nFor ${when}:\n${items.join('\n')}\nYou’ve got this.`;
 }

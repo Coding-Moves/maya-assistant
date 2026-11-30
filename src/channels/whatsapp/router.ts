@@ -9,8 +9,9 @@ import { commentOnOwnerStatus } from '../../features/status.js';
 import { logger } from '../../utils/logger.js';
 import { isOwnerChat, verifyOwnerLid } from './identity.js';
 import { parseMessageText, quotedMessageReference, unwrapMessageContent } from './parse.js';
-import { markOwnerMessageRead, markOwnerStatusRead, sendToOwner } from './send.js';
+import { markOwnerMessageRead, markOwnerStatusRead, reactToOwnerMessage, sendToOwner } from './send.js';
 import { ownerInput } from './trigger.js';
+import type { OwnerProcessingOutcome } from '../../features/commands.js';
 
 const allowedGroups = new Set(config.GROUP_ALLOWLIST);
 const botPrefix = `🤖 ${config.BOT_NAME}:`;
@@ -21,6 +22,11 @@ export async function waitForOwnerReplies(): Promise<void> {
 }
 
 export type GroupTextHandler = (message: WAMessage, text: string, chatName: string | null) => void;
+
+/** Reactions follow explicit processing state, never wording in a generated reply. */
+export function shouldAcknowledgeOwnerOutcome(outcome: OwnerProcessingOutcome, finalReplyDelivered: boolean): boolean {
+  return outcome === 'handled' && finalReplyDelivered;
+}
 
 export function attachWhatsAppRouter(
   sock: WASocket,
@@ -94,9 +100,25 @@ export function attachWhatsAppRouter(
     const work = async () => {
       void markOwnerMessageRead(message.key);
       const quoted = quotedMessageReference(message.message);
-      if (hasMedia) await handleOwnerMedia(message, sock);
-      else if (input) await handleOwnerText(input, undefined, undefined, undefined, message.key.id ?? null,
-        'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+      let finalReplyDelivered = false;
+      const sendReply = async (reply: string, kind?: 'reply' | 'progress') => {
+        const sent = await sendToOwner(reply, kind);
+        if (kind !== 'progress') finalReplyDelivered ||= sent;
+        return sent;
+      };
+      if (hasMedia) {
+        const outcome = await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
+        if (shouldAcknowledgeOwnerOutcome(outcome, finalReplyDelivered)) {
+          void reactToOwnerMessage(message.key, '👍');
+        }
+      } else if (input) {
+        const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
+          'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+        if (shouldAcknowledgeOwnerOutcome(outcome, finalReplyDelivered)) {
+          const emoji = /\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(input) ? '❤️' : '👍';
+          void reactToOwnerMessage(message.key, emoji);
+        }
+      }
     };
     if (config.BOT_MODE === 'separate') queuedOwnerMessages += 1;
     const reply = (config.BOT_MODE === 'separate' ? ownerChain.then(work) : work()).catch((error: unknown) => {

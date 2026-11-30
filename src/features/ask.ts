@@ -191,14 +191,16 @@ export async function ask(
   thinkingDelayMs = 3000,
   replyToRef: string | null = null,
   quotedMessage: QuotedMessageReference | null = null,
-): Promise<void> {
+): Promise<boolean> {
   const prompt = askPrompt(question, new Date(), replyToRef, quotedMessage);
   let answer: string;
+  let generationFailed = false;
   try {
     answer = config.BOT_MODE === 'self'
       ? await generateWithSelfProgress(prompt, generate, send, thinkingDelayMs)
       : await typing(() => generate(prompt));
   } catch (error) {
+    generationFailed = true;
     logger.error(
       { errorType: error instanceof Error ? error.name : 'unknown' },
       'Could not answer owner question',
@@ -213,4 +215,5 @@ export async function ask(
     noteDiscussedTask(answer);
     rememberDialogue(question, answer);
   }
+  return sent && !generationFailed;
 }
