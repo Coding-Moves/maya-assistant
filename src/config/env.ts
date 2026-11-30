@@ -71,6 +71,8 @@ const envSchema = z
     VU_PASSWORD: z.string().default(''),
     VU_PASSWORD_SECRET_OCID: vaultSecretReference,
     NFC_CMS_SYNC: booleanFlag('false'),
+    // Public NFC-IET News does not require CMS credentials.
+    NFC_PUBLIC_NEWS_SYNC: booleanFlag('false'),
     NFC_SYNC_CRON: cronExpression('0 7 * * *'),
     NFC_STUDENT_ID_SECRET_OCID: z.string().trim().default(''),
     NFC_PASSWORD_SECRET_OCID: z.string().trim().default(''),

@@ -23,7 +23,7 @@ Maya fixes that. On her own number, she quietly reads every group she has joined
 - 🎛️ **Lets you manage safe settings privately** in separate mode: ask for current settings, a media limit up to 10 MB, group monitoring rules, or a personal reminder. Maya previews sensitive changes and waits for your confirmation. See [owner controls](docs/OWNER-CONTROLS.md).
 - 👀 **Views only your WhatsApp Status** in separate mode and sends you a short private comment when she can read its text, caption, photo, or supported video. She does not store Status content or turn it into tasks, and ignores other people's Status updates. Photo and video comments send the media to Gemini and use the configured `MEDIA_MAX_BYTES` limit, independently of `MEDIA_ENABLED` (which controls group and direct owner media). Unsupported or oversized Status media without a caption is viewed without a comment.
 - 📚 **Tracks VU deadlines and public academic dates** through an optional Classic To Do portal check, public Academic Calendar check, or manual CSV import.
-- 🎓 **Tracks NFC-IET CMS assignments** through an optional read-only daily portal check. It never uploads or submits coursework automatically.
+- 🎓 **Tracks NFC-IET assignments and public academic notices** through optional read-only CMS and News checks. It never uploads or submits coursework automatically.
 - 📅 **Connects to Google Calendar** when authorized: Maya creates events for her dated tasks, reads upcoming meetings, answers questions about them, and reminds you once on the day of events whose title contains `important`.
 - 🔒 **Runs on your own machine.** Messages and tasks are stored locally in SQLite; joined group text is sent to Gemini for analysis in separate mode.
 - 💸 **API costs depend on your Gemini plan and usage.** Check your model's pricing and set a budget alert before leaving Maya running.
@@ -87,6 +87,8 @@ VU students can enable an optional daily check of only the assignment and quiz t
 `VU_PUBLIC_CALENDAR_SYNC=true` additionally checks VU's public Academic Calendar without an account. It can collect official course-selection, scholarship, examination, and result-announcement dates, but it cannot see personal results, challans, registrations, or proof of submission. See [the source inventory](docs/VU-SOURCE-INVENTORY.md).
 
 NFC-IET students can enable a read-only daily Assignment-page check with credentials held in OCI Vault. Follow [the NFC CMS guide](docs/NFC-CMS.md). Maya records verified portal deadlines and states, but has no file-upload or submission feature.
+
+`NFC_PUBLIC_NEWS_SYNC=true` additionally checks NFC-IET's official public News page without an account for dated scholarship and examination notices. It cannot see personal fees, marks, result cards, or submit an assignment. See [the source inventory](docs/NFC-SOURCE-INVENTORY.md).
 
 For an always-on host, see the [hosting guide](docs/HOSTING.md). It covers the current systemd setup and optional PM2 or Docker deployments with persistent private storage. Oracle VM deployments can store Gemini, VU and Google Calendar secret values in [OCI Vault](docs/OCI-VAULT.md) while keeping only settings and secret references on the VM.
 

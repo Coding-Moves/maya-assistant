@@ -81,6 +81,11 @@ export function setAcademicEventPreference(category: AcademicEventCategory, enab
   db.prepare(`INSERT INTO academic_event_preferences (category, enabled, updated_at) VALUES (?, ?, ?)
     ON CONFLICT(category) DO UPDATE SET enabled=excluded.enabled, updated_at=excluded.updated_at`).run(category, enabled ? 1 : 0, now());
 }
+export function academicEventPreferenceEnabled(category: AcademicEventCategory): boolean {
+  return Boolean(db.prepare<[AcademicEventCategory], { enabled: number }>(
+    'SELECT enabled FROM academic_event_preferences WHERE category = ?',
+  ).get(category)?.enabled);
+}
 export function setAcademicEventProfile(profile: AcademicAudience): void {
   const value = parseAudience(normalizeAudience(profile));
   db.prepare(`INSERT INTO academic_event_profile (id, universities_json, programs_json, semesters_json, courses_json, campuses_json, updated_at)
