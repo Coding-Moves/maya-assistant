@@ -16,6 +16,27 @@ export interface AcademicEvent extends Required<Omit<AcademicEventInput, 'detail
 const critical = new Set<AcademicEventCategory>(['fee', 'registration', 'exam', 'assignment', 'quiz']);
 const timestamp = (value: string | null | undefined) => value == null ? null : normalizeUtcIso(value);
 const now = () => new Date().toISOString();
+const taskType = (category: AcademicEventCategory) => category === 'assignment' ? 'assignment' : category === 'quiz' ? 'quiz' : category === 'exam' ? 'exam' : 'other';
+
+function syncActionableTask(input: AcademicEventInput): void {
+  const source = `academic-event:${input.source}`;
+  const existing = db.prepare<[string, string], { taskId: number }>('SELECT task_id AS taskId FROM source_tasks WHERE source = ? AND external_id = ?').get(source, input.externalId);
+  if (input.state === 'cancelled' && existing) {
+    db.prepare(`UPDATE tasks SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'open'`).run(now(), existing.taskId);
+    return;
+  }
+  if (!eventIsCritical(input.category) || input.verification !== 'verified' || !input.dueAt || input.state === 'cancelled') return;
+  const dueAt = normalizeUtcIso(input.dueAt);
+  if (!existing) {
+    const result = db.prepare(`INSERT INTO tasks (source_msg_id, last_msg_id, subject, type, title, details, due_at, due_precision)
+      VALUES (NULL, NULL, NULL, ?, ?, ?, ?, 'time')`).run(taskType(input.category), input.title.slice(0, 500), input.details?.slice(0, 8000) ?? null, dueAt);
+    db.prepare('INSERT INTO source_tasks (source, external_id, task_id) VALUES (?, ?, ?)').run(source, input.externalId, Number(result.lastInsertRowid));
+    return;
+  }
+  db.prepare(`UPDATE tasks SET type=?, title=?, details=?, reminded_evening=CASE WHEN due_at IS NOT ? THEN 0 ELSE reminded_evening END,
+    reminded_morning=CASE WHEN due_at IS NOT ? THEN 0 ELSE reminded_morning END, due_at=?, updated_at=? WHERE id=? AND status='open'`)
+    .run(taskType(input.category), input.title.slice(0, 500), input.details?.slice(0, 8000) ?? null, dueAt, dueAt, dueAt, now(), existing.taskId);
+}
 
 function revision(input: AcademicEventInput): string {
   return createHash('sha256').update(JSON.stringify({ category: input.category, title: input.title, details: input.details ?? null,
@@ -32,10 +53,13 @@ export function upsertAcademicEvent(input: AcademicEventInput): { id: number; ch
   if (!existing) {
     const result = db.prepare(`INSERT INTO academic_events (source, external_id, category, title, details, source_url, published_at, effective_at, due_at, observed_at, verification, revision_hash, state, created_at, updated_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(input.source, input.externalId, ...values, now(), now());
-    return { id: Number(result.lastInsertRowid), changed: true };
+    const id = Number(result.lastInsertRowid);
+    syncActionableTask(input);
+    return { id, changed: true };
   }
   db.prepare(`UPDATE academic_events SET category=?, title=?, details=?, source_url=?, published_at=?, effective_at=?, due_at=?, observed_at=?, verification=?, revision_hash=?, state=?, updated_at=? WHERE id=?`)
     .run(...values, now(), existing.id);
+  if (existing.revisionHash !== hash) syncActionableTask(input);
   return { id: existing.id, changed: existing.revisionHash !== hash };
 }
 

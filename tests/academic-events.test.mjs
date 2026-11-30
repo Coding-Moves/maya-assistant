@@ -8,6 +8,7 @@ const { db } = await import('../src/db/client.ts');
 const { migrate } = await import('../src/db/migrate.ts');
 const { upsertAcademicEvent, setAcademicEventPreference, notificationCandidates } = await import('../src/db/repos/academic-events.ts');
 const { sendAcademicEventNotifications } = await import('../src/features/academic-events.ts');
+const { openTasks } = await import('../src/db/repos/tasks.ts');
 migrate();
 after(() => db.close());
 
@@ -35,4 +36,14 @@ test('unverified and cancelled events do not notify', () => {
   upsertAcademicEvent({ source: 'test', externalId: 'uncertain', category: 'exam', title: 'Rumoured exam', observedAt, verification: 'uncertain' });
   upsertAcademicEvent({ source: 'test', externalId: 'cancelled', category: 'exam', title: 'Cancelled exam', observedAt, verification: 'verified', state: 'cancelled' });
   assert.equal(notificationCandidates().some(({ title }) => /exam/i.test(title)), false);
+});
+
+test('verified actionable events create, revise, and cancel a linked task', () => {
+  const event = { source: 'test', externalId: 'registration-1', category: 'registration', title: 'Spring registration', dueAt: '2026-12-10T00:00:00.000Z', observedAt, verification: 'verified' };
+  upsertAcademicEvent(event);
+  assert.equal(openTasks().some(({ title }) => title === 'Spring registration'), true);
+  upsertAcademicEvent({ ...event, title: 'Spring registration extended', dueAt: '2026-12-12T00:00:00.000Z' });
+  assert.equal(openTasks().some(({ title, dueAt }) => title === 'Spring registration extended' && dueAt === '2026-12-12T00:00:00.000Z'), true);
+  upsertAcademicEvent({ ...event, title: 'Spring registration extended', dueAt: '2026-12-12T00:00:00.000Z', state: 'cancelled' });
+  assert.equal(openTasks().some(({ title }) => title === 'Spring registration extended'), false);
 });
