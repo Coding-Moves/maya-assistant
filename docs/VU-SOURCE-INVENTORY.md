@@ -7,7 +7,7 @@ unknown, and must never bypass CAPTCHA, MFA, or another access control.
 | Capability | Official source | Access | Initial status | Maya policy |
 | --- | --- | --- | --- | --- |
 | Assignment and quiz deadlines | VU LMS Classic To Do | Student sign-in; LMS verification | Implemented | Read-only scheduled import; it does not prove submission or grading. |
-| Semester calendar, exams, result dates, course-selection and scholarship deadlines | [VU Academic Calendar](https://www.vu.edu.pk/StudentServices/AcademicCalendar) | Public | Candidate | Parse only stable, dated rows with source evidence; layout changes fail closed. |
+| Semester calendar, exams, result dates, course-selection and scholarship deadlines | [VU Academic Calendar](https://www.vu.edu.pk/StudentServices/AcademicCalendar) | Public | Implemented | Optional read-only import of recognised dated rows. Each event retains the official source URL and observed time; unknown rows are ignored. |
 | Important public notices, date sheet, invoice-generation notices | [VU Campus news](https://campus.vu.edu.pk/) | Public | Candidate | Treat as announcements until a dated/actionable notice is verified and normalized. |
 | General fee structure | [VU fee structure](https://www.vu.edu.pk/FeeStructure_Local) | Public | Informational only | Never treat published rates as the owner's payable challan or a due date. |
 | Individual fee challan/invoice and payment status | VU Campus / Financial Calendar | Student sign-in | Manual-only | Do not claim access until the authenticated workflow, terms, and receipt fields are verified. |
@@ -24,8 +24,16 @@ announcements. These sources are appropriate candidates for the shared academic-
 engine because they are official public pages; they are not proof of an individual
 student's account state.
 
-## Implementation boundary
+## Implemented public calendar boundary
 
-The next implementation unit should add a fixture-backed, read-only parser for one
-stable public source, normalize only dated items, and record source URL plus observed
-time. It must not read private fees/results, submit a form, or bypass verification.
+Set `VU_PUBLIC_CALENDAR_SYNC=true` to include the public Academic Calendar in Maya's
+scheduled VU check. It needs no LMS credentials. The fixture-backed parser accepts only
+recognised, dated rows for course selection/registration, scholarships, examinations,
+and result announcements. Deadline wording becomes a date-only task/reminder where the
+event engine treats it as critical; an exam or result date is kept as evidence rather
+than pretending it is the owner's private exam schedule or result.
+
+The reader records the official source URL plus the time it observed each item. It does
+not read private fees/results, submit a form, or bypass verification. A private fee
+challan, individual marks, submission proof, or registration action remains unsupported
+until there is a separately authorized and tested workflow.
