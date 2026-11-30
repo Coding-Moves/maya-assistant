@@ -3,22 +3,35 @@ import { db } from '../db/client.js';
 import { universityCheckingPaused } from '../db/repos/source-controls.js';
 import { syncNfcAssignments } from '../features/nfc.js';
 import { syncVuClassicTodo } from '../features/vu.js';
+import { syncVuAcademicCalendar } from '../features/vu-calendar.js';
 import { UniversityPluginRegistry, type AcademicCapability, type CapabilityStatus, type UniversityPlugin, type UniversitySyncResult } from './plugin.js';
 
 export const universityPlugins = new UniversityPluginRegistry();
 
 const vuPlugin: UniversityPlugin = {
   id: 'vu', version: '1.0.0', displayName: 'Virtual University of Pakistan', institutions: ['VU'],
-  capabilities: ['assignments', 'quizzes'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
+  capabilities: ['assignments', 'quizzes', 'academic-calendar', 'results', 'scholarships'], configure: () => undefined, start: async () => undefined, stop: async () => undefined,
   compatibility: { core: '^0.1.0' },
   configuration: [
     { key: 'VU_LMS_SYNC', required: false, secret: false, description: 'Enable scheduled read-only checks' },
+    { key: 'VU_PUBLIC_CALENDAR_SYNC', required: false, secret: false, description: 'Enable public Academic Calendar checks (no account needed)' },
     { key: 'VU_STUDENT_ID_SECRET_OCID', required: true, secret: true, description: 'Reference to the student ID secret' },
     { key: 'VU_PASSWORD_SECRET_OCID', required: true, secret: true, description: 'Reference to the password secret' },
   ],
-  isEnabled: () => config.VU_LMS_SYNC,
+  isEnabled: () => config.VU_LMS_SYNC || config.VU_PUBLIC_CALENDAR_SYNC,
   schedule: { cron: config.VU_SYNC_CRON, jobName: 'maya-vu-classic-todo' },
-  sync: syncVuClassicTodo,
+  sync: async () => {
+    const totals = { created: 0, updated: 0, unchanged: 0 };
+    if (config.VU_LMS_SYNC) {
+      const result = await syncVuClassicTodo();
+      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+    }
+    if (config.VU_PUBLIC_CALENDAR_SYNC) {
+      const result = await syncVuAcademicCalendar();
+      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+    }
+    return totals;
+  },
   syncNotice: (result) => {
     if (!result.created && !result.updated) return null;
     const parts = [result.created ? `${result.created} new` : '', result.updated ? `${result.updated} updated` : ''].filter(Boolean).join(' and ');
@@ -69,8 +82,9 @@ export async function stopInstalledUniversityPlugin(id: string): Promise<void> {
 
 /** Maps existing source health into the neutral contract without exposing credentials. */
 export function installedCapability(pluginId: 'vu' | 'nfc-iet', capability: AcademicCapability): CapabilityStatus {
-  const source = pluginId === 'vu' ? 'vu-classic-todo' : 'nfc-cms';
-  const enabled = pluginId === 'vu' ? config.VU_LMS_SYNC : config.NFC_CMS_SYNC;
+  const publicVuCapability = capability === 'academic-calendar' || capability === 'results' || capability === 'scholarships';
+  const source = pluginId === 'vu' ? (publicVuCapability ? 'vu-academic-calendar' : 'vu-classic-todo') : 'nfc-cms';
+  const enabled = pluginId === 'vu' ? (publicVuCapability ? config.VU_PUBLIC_CALENDAR_SYNC : config.VU_LMS_SYNC) : config.NFC_CMS_SYNC;
   if (!universityPlugins.plugin(pluginId)?.capabilities.includes(capability)) return universityPlugins.capability(pluginId, capability);
   if (!enabled) return { capability, state: 'disabled', lastSuccessAt: null, lastFailureAt: null, limitation: 'Module is disabled' };
   if (universityCheckingPaused(source)) return { capability, state: 'paused', lastSuccessAt: null, lastFailureAt: null, limitation: 'Owner paused checking' };

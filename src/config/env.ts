@@ -64,6 +64,8 @@ const envSchema = z
     GOOGLE_REFRESH_TOKEN_SECRET_OCID: vaultSecretReference,
     GOOGLE_CALENDAR_ID: z.string().trim().min(1).default('primary'),
     VU_LMS_SYNC: booleanFlag('false'),
+    // This source is public and does not require an LMS account or credentials.
+    VU_PUBLIC_CALENDAR_SYNC: booleanFlag('false'),
     VU_STUDENT_ID: z.string().trim().default(''),
     VU_STUDENT_ID_SECRET_OCID: vaultSecretReference,
     VU_PASSWORD: z.string().default(''),

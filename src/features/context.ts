@@ -172,7 +172,7 @@ export function separateContext(
 
   if (wantsAcademicStatus) {
     const since = new Date(now.getTime() - 14 * 24 * 60 * 60_000).toISOString();
-    for (const source of ['nfc-cms', 'vu-classic-todo', 'owner-report']) {
+    for (const source of ['nfc-cms', 'vu-classic-todo', 'vu-academic-calendar', 'owner-report']) {
       for (const observation of recentTaskObservations(source, since).slice(-8)) add({
         kind: 'academic_observation', source, title: observation.title, subject: observation.subject,
         status: observation.status, dueAt: observation.dueAt, observedAt: observation.observedAt,
