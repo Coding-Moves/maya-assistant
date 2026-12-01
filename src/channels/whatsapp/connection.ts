@@ -37,10 +37,20 @@ export async function createWhatsAppSocket(): Promise<{
   flushCredentials: () => Promise<void>;
 }> {
   const { state, saveCreds } = await useMultiFileAuthState(config.AUTH_DIR);
-  const { version } = await fetchLatestBaileysVersion();
+  let version: [number, number, number] | undefined;
+  try {
+    ({ version } = await fetchLatestBaileysVersion());
+  } catch (error) {
+    // An existing, valid session can still reconnect with Baileys' bundled
+    // version when its version endpoint is temporarily unavailable.
+    logger.warn(
+      { errorType: error instanceof Error ? error.name : 'unknown' },
+      'Could not fetch the latest WhatsApp Web version; using the bundled version',
+    );
+  }
   const socket = makeWASocket({
     auth: state,
-    version,
+    ...(version ? { version } : {}),
     logger: baileysLogger,
     markOnlineOnConnect: false,
     syncFullHistory: false,

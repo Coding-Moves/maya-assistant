@@ -50,6 +50,7 @@ test('an interrupted pending reaction becomes unknown and is never replayed', as
 test('selects a reaction only for an intentional acknowledgement', () => {
   assert.equal(selectOwnerReaction('Thank you very much', 'handled', true), '❤️');
   assert.equal(selectOwnerReaction('Mubarak, I passed!', 'handled', true), '🎉');
+  assert.equal(selectOwnerReaction('The assignment deadline passed yesterday', 'handled', true), null);
   assert.equal(selectOwnerReaction('haha that was funny', 'handled', true), '😂');
   assert.equal(selectOwnerReaction('Wow, really?', 'handled', true), null);
   assert.equal(selectOwnerReaction('I am sad about that', 'handled', true), '😢');

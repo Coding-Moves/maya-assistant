@@ -45,7 +45,7 @@ export function selectOwnerReaction(
   if (!message) return null;
 
   if (/\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(message)) return '❤️';
-  if (/\b(?:congrat(?:ulations)?|congrats|passed|yay|woohoo|mubarak)\b|مبارک/iu.test(message)) return '🎉';
+  if (/\b(?:congrat(?:ulations)?|congrats|yay|woohoo|mubarak)\b|\bi(?:'ve| have)? passed\b|مبارک/iu.test(message)) return '🎉';
   if (/\b(?:haha|hehe|lol|lmao|funny)\b|😂/iu.test(message)) return '😂';
   if (/\b(?:wow|really|unbelievable|no way)\b|😮/iu.test(message)) return '😮';
   if (/\b(?:sorry|sad|upset|miss(?:ing)?|condolence)\b|😢|افسوس|اداس/iu.test(message)) return '😢';
@@ -133,7 +133,7 @@ export function attachWhatsAppRouter(
         return sent;
       };
       if (hasMedia) {
-        const outcome = await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
+        await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
       } else if (input) {
         const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
           'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
