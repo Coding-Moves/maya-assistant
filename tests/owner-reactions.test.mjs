@@ -25,6 +25,15 @@ test('a verified owner message receives one allowlisted reaction despite redeliv
   assert.deepEqual(sent[0][1], { react: { text: '👍', key } });
 });
 
+test('an expanded allowlisted reaction can be sent and retained', async () => {
+  const sent = [];
+  const socket = { sendMessage: async (...args) => { sent.push(args); return {}; } };
+  const key = { id: 'reaction-owner-expanded', remoteJid: '123@s.whatsapp.net', fromMe: false };
+  assert.equal(await reactToOwnerMessage(key, '🫶', { socket }), true);
+  assert.deepEqual(sent[0][1], { react: { text: '🫶', key } });
+  assert.equal(db.prepare("SELECT emoji FROM owner_message_reactions WHERE message_id='reaction-owner-expanded'").get().emoji, '🫶');
+});
+
 test('group, non-owner, outgoing, invalid emoji, and failures never create a successful reaction', async () => {
   const socket = { sendMessage: async () => { throw new Error('offline'); } };
   assert.equal(await reactToOwnerMessage({ id: 'reaction-group', remoteJid: 'x@g.us', fromMe: false }, '👍', { socket }), false);
@@ -47,15 +56,17 @@ test('an interrupted pending reaction becomes unknown and is never replayed', as
   assert.equal(db.prepare("SELECT state FROM owner_message_reactions WHERE message_id='reaction-crash'").get().state, 'unknown');
 });
 
-test('selects a reaction only for an intentional acknowledgement', () => {
+test('selects varied reactions only for an intentional acknowledgement', () => {
   assert.equal(selectOwnerReaction('Thank you very much', 'handled', true), '❤️');
-  assert.equal(selectOwnerReaction('Mubarak, I passed!', 'handled', true), '🎉');
+  assert.ok(['🎉', '🥳', '🏆', '🌟', '🎊'].includes(selectOwnerReaction('Mubarak, I passed!', 'handled', true, 'celebrate-1')));
   assert.equal(selectOwnerReaction('The assignment deadline passed yesterday', 'handled', true), null);
-  assert.equal(selectOwnerReaction('haha that was funny', 'handled', true), '😂');
+  assert.ok(['😂', '🤣', '😄', '😹'].includes(selectOwnerReaction('haha that was funny', 'handled', true, 'laugh-1')));
   assert.equal(selectOwnerReaction('Wow, really?', 'handled', true), null);
-  assert.equal(selectOwnerReaction('I am sad about that', 'handled', true), '😢');
-  assert.equal(selectOwnerReaction('Please pray for me', 'handled', true), '🙏');
-  assert.equal(selectOwnerReaction('I have submitted it', 'handled', true), '👍');
+  assert.ok(['😢', '🫂', '💙'].includes(selectOwnerReaction('I am sad about that', 'handled', true, 'empathy-1')));
+  assert.ok(['🙏', '🤲', '🌙'].includes(selectOwnerReaction('Please pray for me', 'handled', true, 'prayer-1')));
+  assert.ok(['🫶', '💝', '🌷', '💐'].includes(selectOwnerReaction('love you Maya', 'handled', true, 'affection-1')));
+  assert.ok(['💪', '🌱', '🍀', '🪄'].includes(selectOwnerReaction('I am nervous about the exam', 'handled', true, 'support-1')));
+  assert.ok(['👍', '✅', '🙌'].includes(selectOwnerReaction('I have submitted it', 'handled', true, 'done-1')));
 });
 
 test('does not react to greetings, normal questions, failed work, or unfinished replies', () => {

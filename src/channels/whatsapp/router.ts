@@ -38,6 +38,7 @@ export function selectOwnerReaction(
   input: string,
   outcome: OwnerProcessingOutcome,
   finalReplyDelivered: boolean,
+  messageId = input,
 ): OwnerReactionEmoji | null {
   if (outcome !== 'handled' || !finalReplyDelivered || /[?؟]/u.test(input)) return null;
 
@@ -45,13 +46,21 @@ export function selectOwnerReaction(
   if (!message) return null;
 
   if (/\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(message)) return '❤️';
-  if (/\b(?:congrat(?:ulations)?|congrats|yay|woohoo|mubarak)\b|\bi(?:'ve| have)? passed\b|مبارک/iu.test(message)) return '🎉';
-  if (/\b(?:haha|hehe|lol|lmao|funny)\b|😂/iu.test(message)) return '😂';
-  if (/\b(?:wow|really|unbelievable|no way)\b|😮/iu.test(message)) return '😮';
-  if (/\b(?:sorry|sad|upset|miss(?:ing)?|condolence)\b|😢|افسوس|اداس/iu.test(message)) return '😢';
-  if (/\b(?:dua|pray(?:er)?|inshallah|good luck|allah hafiz)\b|دعا|ان شاء اللہ|اللہ حافظ/iu.test(message)) return '🙏';
-  if (/^(?:i(?:'ve| have)? )?(?:done|completed|submitted|uploaded|finished)\b|\b(?:ho gaya|ho gai|complete ho gaya)\b/iu.test(message)) return '👍';
+  if (/\b(?:congrat(?:ulations)?|congrats|yay|woohoo|mubarak)\b|\bi(?:'ve| have)? passed\b|مبارک/iu.test(message)) return chooseReaction(['🎉', '🥳', '🏆', '🌟', '🎊'], messageId);
+  if (/\b(?:haha|hehe|lol|lmao|funny)\b|😂/iu.test(message)) return chooseReaction(['😂', '🤣', '😄', '😹'], messageId);
+  if (/\b(?:wow|really|unbelievable|no way)\b|😮/iu.test(message)) return chooseReaction(['😮', '🤯', '🫢'], messageId);
+  if (/\b(?:sorry|sad|upset|miss(?:ing)?|condolence)\b|😢|افسوس|اداس/iu.test(message)) return chooseReaction(['😢', '🫂', '💙'], messageId);
+  if (/\b(?:dua|pray(?:er)?|inshallah|good luck|allah hafiz)\b|دعا|ان شاء اللہ|اللہ حافظ/iu.test(message)) return chooseReaction(['🙏', '🤲', '🌙'], messageId);
+  if (/\b(?:love you|beautiful|so sweet|miss you)\b|پیار|خوبصورت/iu.test(message)) return chooseReaction(['🫶', '💝', '🌷', '💐'], messageId);
+  if (/\b(?:nervous|worried|wish me luck|i can do this)\b|پریشان/iu.test(message)) return chooseReaction(['💪', '🌱', '🍀', '🪄'], messageId);
+  if (/^(?:i(?:'ve| have)? )?(?:done|completed|submitted|uploaded|finished)\b|\b(?:ho gaya|ho gai|complete ho gaya)\b/iu.test(message)) return chooseReaction(['👍', '✅', '🙌'], messageId);
   return null;
+}
+
+function chooseReaction(choices: readonly OwnerReactionEmoji[], stableKey: string): OwnerReactionEmoji {
+  let value = 0;
+  for (const character of stableKey) value = (value * 31 + character.codePointAt(0)!) >>> 0;
+  return choices[value % choices.length]!;
 }
 
 export function attachWhatsAppRouter(
@@ -137,7 +146,7 @@ export function attachWhatsAppRouter(
       } else if (input) {
         const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
           'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
-        const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered);
+        const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered, message.key.id ?? input);
         if (emoji) void reactToOwnerMessage(message.key, emoji);
       }
     };

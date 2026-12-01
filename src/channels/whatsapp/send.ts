@@ -13,8 +13,15 @@ let activeAiReplies = 0;
 let typingTimer: NodeJS.Timeout | null = null;
 let presenceQueue = Promise.resolve();
 type OwnerPresence = (type: 'composing' | 'paused') => Promise<void>;
-export type OwnerReactionEmoji = '👍' | '❤️' | '😂' | '😮' | '😢' | '🙏' | '🎉';
-export const ownerReactionEmojis = new Set<OwnerReactionEmoji>(['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉']);
+export type OwnerReactionEmoji =
+  | '👍' | '❤️' | '🫶' | '💐' | '🌷' | '🤍'
+  | '✅' | '🙌' | '💪' | '🎉' | '🏆' | '🌟' | '✨' | '🥳' | '🎊'
+  | '😂' | '🤣' | '😄' | '😹' | '😮' | '🤯' | '🫢'
+  | '😢' | '🫂' | '💙' | '🙏' | '🤲' | '🌙' | '💝' | '🌱' | '🍀' | '🪄';
+export const ownerReactionEmojis = new Set<OwnerReactionEmoji>([
+  '👍', '❤️', '🫶', '💐', '🌷', '🤍', '✅', '🙌', '💪', '🎉', '🏆', '🌟', '✨', '🥳', '🎊',
+  '😂', '🤣', '😄', '😹', '😮', '🤯', '🫢', '😢', '🫂', '💙', '🙏', '🤲', '🌙', '💝', '🌱', '🍀', '🪄',
+]);
 const reactionRetentionMs = 30 * 24 * 60 * 60 * 1000;
 const stalePendingMs = 2 * 60 * 1000;
 
