@@ -10,7 +10,7 @@ const { db } = await import('../src/db/client.ts');
 const { migrate } = await import('../src/db/migrate.ts');
 const { setOwnerIdentity } = await import('../src/channels/whatsapp/identity.ts');
 const { reactToOwnerMessage } = await import('../src/channels/whatsapp/send.ts');
-const { shouldAcknowledgeOwnerOutcome } = await import('../src/channels/whatsapp/router.ts');
+const { selectOwnerReaction } = await import('../src/channels/whatsapp/router.ts');
 migrate();
 setOwnerIdentity({ chatJid: '123@s.whatsapp.net', knownJids: new Set(['123@s.whatsapp.net']) });
 after(() => db.close());
@@ -47,10 +47,20 @@ test('an interrupted pending reaction becomes unknown and is never replayed', as
   assert.equal(db.prepare("SELECT state FROM owner_message_reactions WHERE message_id='reaction-crash'").get().state, 'unknown');
 });
 
-test('only an explicitly handled final response is reaction-eligible', () => {
-  assert.equal(shouldAcknowledgeOwnerOutcome('handled', true), true);
-  assert.equal(shouldAcknowledgeOwnerOutcome('handled', false), false);
-  assert.equal(shouldAcknowledgeOwnerOutcome('clarification', true), false);
-  assert.equal(shouldAcknowledgeOwnerOutcome('failed', true), false);
-  assert.equal(shouldAcknowledgeOwnerOutcome('ignored', true), false);
+test('selects a reaction only for an intentional acknowledgement', () => {
+  assert.equal(selectOwnerReaction('Thank you very much', 'handled', true), '❤️');
+  assert.equal(selectOwnerReaction('Mubarak, I passed!', 'handled', true), '🎉');
+  assert.equal(selectOwnerReaction('haha that was funny', 'handled', true), '😂');
+  assert.equal(selectOwnerReaction('Wow, really?', 'handled', true), null);
+  assert.equal(selectOwnerReaction('I am sad about that', 'handled', true), '😢');
+  assert.equal(selectOwnerReaction('Please pray for me', 'handled', true), '🙏');
+  assert.equal(selectOwnerReaction('I have submitted it', 'handled', true), '👍');
+});
+
+test('does not react to greetings, normal questions, failed work, or unfinished replies', () => {
+  assert.equal(selectOwnerReaction('hy', 'handled', true), null);
+  assert.equal(selectOwnerReaction('any deadline for today?', 'handled', true), null);
+  assert.equal(selectOwnerReaction('thank you', 'failed', true), null);
+  assert.equal(selectOwnerReaction('thank you', 'handled', false), null);
+  assert.equal(selectOwnerReaction('done?', 'handled', true), null);
 });

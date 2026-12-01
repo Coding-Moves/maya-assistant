@@ -13,7 +13,8 @@ let activeAiReplies = 0;
 let typingTimer: NodeJS.Timeout | null = null;
 let presenceQueue = Promise.resolve();
 type OwnerPresence = (type: 'composing' | 'paused') => Promise<void>;
-const ownerReactionEmojis = new Set(['👍', '❤️']);
+export type OwnerReactionEmoji = '👍' | '❤️' | '😂' | '😮' | '😢' | '🙏' | '🎉';
+export const ownerReactionEmojis = new Set<OwnerReactionEmoji>(['👍', '❤️', '😂', '😮', '😢', '🙏', '🎉']);
 const reactionRetentionMs = 30 * 24 * 60 * 60 * 1000;
 const stalePendingMs = 2 * 60 * 1000;
 
@@ -137,7 +138,7 @@ export async function markOwnerStatusRead(key: WAMessageKey): Promise<void> {
  */
 export async function reactToOwnerMessage(
   key: WAMessageKey,
-  emoji: '👍' | '❤️' = '👍',
+  emoji: OwnerReactionEmoji = '👍',
   dependencies: { socket?: Pick<WASocket, 'sendMessage'> | null; now?: Date } = {},
 ): Promise<boolean> {
   if (config.BOT_MODE !== 'separate' || key.fromMe !== false || !key.id || !key.remoteJid ||

@@ -9,7 +9,13 @@ import { commentOnOwnerStatus } from '../../features/status.js';
 import { logger } from '../../utils/logger.js';
 import { isOwnerChat, verifyOwnerLid } from './identity.js';
 import { parseMessageText, quotedMessageReference, unwrapMessageContent } from './parse.js';
-import { markOwnerMessageRead, markOwnerStatusRead, reactToOwnerMessage, sendToOwner } from './send.js';
+import {
+  markOwnerMessageRead,
+  markOwnerStatusRead,
+  reactToOwnerMessage,
+  sendToOwner,
+  type OwnerReactionEmoji,
+} from './send.js';
 import { ownerInput } from './trigger.js';
 import type { OwnerProcessingOutcome } from '../../features/commands.js';
 
@@ -23,9 +29,29 @@ export async function waitForOwnerReplies(): Promise<void> {
 
 export type GroupTextHandler = (message: WAMessage, text: string, chatName: string | null) => void;
 
-/** Reactions follow explicit processing state, never wording in a generated reply. */
-export function shouldAcknowledgeOwnerOutcome(outcome: OwnerProcessingOutcome, finalReplyDelivered: boolean): boolean {
-  return outcome === 'handled' && finalReplyDelivered;
+/**
+ * A reaction is an optional acknowledgement of the owner's words, not a
+ * receipt for every successful request. This stays deterministic so a model
+ * cannot add reactions to ordinary questions, group content, or replies.
+ */
+export function selectOwnerReaction(
+  input: string,
+  outcome: OwnerProcessingOutcome,
+  finalReplyDelivered: boolean,
+): OwnerReactionEmoji | null {
+  if (outcome !== 'handled' || !finalReplyDelivered || /[?؟]/u.test(input)) return null;
+
+  const message = input.trim().toLocaleLowerCase();
+  if (!message) return null;
+
+  if (/\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(message)) return '❤️';
+  if (/\b(?:congrat(?:ulations)?|congrats|passed|yay|woohoo|mubarak)\b|مبارک/iu.test(message)) return '🎉';
+  if (/\b(?:haha|hehe|lol|lmao|funny)\b|😂/iu.test(message)) return '😂';
+  if (/\b(?:wow|really|unbelievable|no way)\b|😮/iu.test(message)) return '😮';
+  if (/\b(?:sorry|sad|upset|miss(?:ing)?|condolence)\b|😢|افسوس|اداس/iu.test(message)) return '😢';
+  if (/\b(?:dua|pray(?:er)?|inshallah|good luck|allah hafiz)\b|دعا|ان شاء اللہ|اللہ حافظ/iu.test(message)) return '🙏';
+  if (/^(?:i(?:'ve| have)? )?(?:done|completed|submitted|uploaded|finished)\b|\b(?:ho gaya|ho gai|complete ho gaya)\b/iu.test(message)) return '👍';
+  return null;
 }
 
 export function attachWhatsAppRouter(
@@ -108,16 +134,11 @@ export function attachWhatsAppRouter(
       };
       if (hasMedia) {
         const outcome = await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
-        if (shouldAcknowledgeOwnerOutcome(outcome, finalReplyDelivered)) {
-          void reactToOwnerMessage(message.key, '👍');
-        }
       } else if (input) {
         const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
           'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
-        if (shouldAcknowledgeOwnerOutcome(outcome, finalReplyDelivered)) {
-          const emoji = /\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(input) ? '❤️' : '👍';
-          void reactToOwnerMessage(message.key, emoji);
-        }
+        const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered);
+        if (emoji) void reactToOwnerMessage(message.key, emoji);
       }
     };
     if (config.BOT_MODE === 'separate') queuedOwnerMessages += 1;
