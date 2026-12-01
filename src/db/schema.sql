@@ -427,7 +427,7 @@ CREATE TABLE IF NOT EXISTS academic_event_notifications (
 -- we deliberately do not retry an uncertain WhatsApp delivery.
 CREATE TABLE IF NOT EXISTS owner_message_reactions (
   message_id TEXT PRIMARY KEY,
-  emoji TEXT NOT NULL CHECK (emoji IN ('👍', '❤️')),
+  emoji TEXT NOT NULL CHECK (emoji IN ('👍', '❤️', '🫶', '💐', '🌷', '🤍', '✅', '🙌', '💪', '🎉', '🏆', '🌟', '✨', '🥳', '🎊', '😂', '🤣', '😄', '😹', '😮', '🤯', '🫢', '😢', '🫂', '💙', '🙏', '🤲', '🌙', '💝', '🌱', '🍀', '🪄')),
   state TEXT NOT NULL DEFAULT 'pending' CHECK (state IN ('pending', 'sent', 'unknown')),
   reacted_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

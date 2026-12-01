@@ -1,4 +1,9 @@
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, type WASocket } from 'baileys';
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+  type WASocket,
+} from 'baileys';
 import qrcode from 'qrcode-terminal';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
@@ -32,8 +37,20 @@ export async function createWhatsAppSocket(): Promise<{
   flushCredentials: () => Promise<void>;
 }> {
   const { state, saveCreds } = await useMultiFileAuthState(config.AUTH_DIR);
+  let version: [number, number, number] | undefined;
+  try {
+    ({ version } = await fetchLatestBaileysVersion());
+  } catch (error) {
+    // An existing, valid session can still reconnect with Baileys' bundled
+    // version when its version endpoint is temporarily unavailable.
+    logger.warn(
+      { errorType: error instanceof Error ? error.name : 'unknown' },
+      'Could not fetch the latest WhatsApp Web version; using the bundled version',
+    );
+  }
   const socket = makeWASocket({
     auth: state,
+    ...(version ? { version } : {}),
     logger: baileysLogger,
     markOnlineOnConnect: false,
     syncFullHistory: false,
