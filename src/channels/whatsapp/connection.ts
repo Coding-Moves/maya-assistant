@@ -1,4 +1,9 @@
-import makeWASocket, { DisconnectReason, useMultiFileAuthState, type WASocket } from 'baileys';
+import makeWASocket, {
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  useMultiFileAuthState,
+  type WASocket,
+} from 'baileys';
 import qrcode from 'qrcode-terminal';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
@@ -32,8 +37,10 @@ export async function createWhatsAppSocket(): Promise<{
   flushCredentials: () => Promise<void>;
 }> {
   const { state, saveCreds } = await useMultiFileAuthState(config.AUTH_DIR);
+  const { version } = await fetchLatestBaileysVersion();
   const socket = makeWASocket({
     auth: state,
+    version,
     logger: baileysLogger,
     markOnlineOnConnect: false,
     syncFullHistory: false,
