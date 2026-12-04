@@ -157,15 +157,19 @@ export function attachWhatsAppRouter(
         return sent;
       };
       try {
+        let outcome: OwnerProcessingOutcome = 'ignored';
         if (hasMedia) {
-          await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
+          outcome = await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
         } else if (input) {
-          const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
+          outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
             'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
           const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered, message.key.id ?? input);
           if (emoji) void reactToOwnerMessage(message.key, emoji);
         }
-        if (receiptKey) completeIncomingReceipt(receiptKey);
+        if (receiptKey) {
+          if (outcome === 'failed' && !finalReplyDelivered) retryIncomingReceipt(receiptKey, 'unknown');
+          else completeIncomingReceipt(receiptKey);
+        }
       } catch (error) {
         if (receiptKey) retryIncomingReceipt(receiptKey, 'unknown');
         throw error;
