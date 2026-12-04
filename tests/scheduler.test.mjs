@@ -11,8 +11,7 @@ const { startJobs } = await import('../src/scheduler/jobs.ts');
 
 test('scheduler applies timezone to every cron job and prevents overlapping extraction', async () => {
   const registrations = [];
-  let intervalCallback;
-  let intervalMs;
+  const intervals = [];
   let clearCount = 0;
   let stopCount = 0;
   let extractionCount = 0;
@@ -34,9 +33,8 @@ test('scheduler applies timezone to every cron job and prevents overlapping extr
       };
     },
     every: (callback, ms) => {
-      intervalCallback = callback;
-      intervalMs = ms;
-      return 1;
+      intervals.push({ callback, ms });
+      return intervals.length;
     },
     clear: () => {
       clearCount += 1;
@@ -48,25 +46,28 @@ test('scheduler applies timezone to every cron job and prevents overlapping extr
     assert.equal(options.timezone, 'Asia/Karachi');
     assert.equal(options.noOverlap, true);
   }
-  assert.equal(intervalMs, 7 * 60_000);
+  const extractionInterval = intervals.find(({ ms }) => ms === 7 * 60_000);
+  const mediaInterval = intervals.find(({ ms }) => ms === 60_000);
+  assert.ok(extractionInterval);
+  assert.ok(mediaInterval);
 
-  intervalCallback();
-  intervalCallback();
-  await Promise.resolve();
+  extractionInterval.callback();
+  extractionInterval.callback();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(extractionCount, 1);
   finishExtraction();
   await new Promise((resolve) => setImmediate(resolve));
-  intervalCallback();
-  await Promise.resolve();
+  extractionInterval.callback();
+  await new Promise((resolve) => setImmediate(resolve));
   assert.equal(extractionCount, 2);
   finishExtraction();
   await stop();
-  assert.equal(clearCount, 1);
+  assert.equal(clearCount, 2);
   assert.equal(stopCount, 5);
 });
 
 test('shutdown waits for active extraction and rejects new ticks', async () => {
-  let intervalCallback;
+  const intervals = [];
   let finishExtraction;
   let extractionCount = 0;
   const stop = startJobs({
@@ -77,14 +78,16 @@ test('shutdown waits for active extraction and rejects new ticks', async () => {
       });
     },
     schedule: () => ({ stop: () => undefined }),
-    every: (callback) => {
-      intervalCallback = callback;
-      return 1;
+    every: (callback, ms) => {
+      intervals.push({ callback, ms });
+      return intervals.length;
     },
     clear: () => undefined,
   });
 
-  intervalCallback();
+  const extractionInterval = intervals.find(({ ms }) => ms !== 60_000);
+  assert.ok(extractionInterval);
+  extractionInterval.callback();
   let stopped = false;
   const stopping = stop().then(() => {
     stopped = true;
@@ -92,7 +95,7 @@ test('shutdown waits for active extraction and rejects new ticks', async () => {
   await Promise.resolve();
   await Promise.resolve();
   assert.equal(stopped, false);
-  intervalCallback();
+  extractionInterval.callback();
   assert.equal(extractionCount, 1);
   finishExtraction();
   await stopping;
@@ -100,7 +103,7 @@ test('shutdown waits for active extraction and rejects new ticks', async () => {
 });
 
 test('media text is ready before the extraction run starts', async () => {
-  let intervalCallback;
+  const intervals = [];
   let finishMedia;
   const order = [];
   const stop = startJobs({
@@ -111,12 +114,40 @@ test('media text is ready before the extraction run starts', async () => {
     },
     extract: async () => { order.push('extract'); },
     schedule: () => ({ stop: () => undefined }),
-    every: (callback) => { intervalCallback = callback; return 1; },
+    every: (callback, ms) => { intervals.push({ callback, ms }); return intervals.length; },
     clear: () => undefined,
   });
-  intervalCallback();
+  const extractionInterval = intervals.find(({ ms }) => ms !== 60_000);
+  assert.ok(extractionInterval);
+  extractionInterval.callback();
   assert.deepEqual(order, ['media start']);
   finishMedia();
   await stop();
   assert.deepEqual(order, ['media start', 'media done', 'extract']);
+});
+
+test('media retries run each minute without overlapping the extraction media pass', async () => {
+  const intervals = [];
+  let finishMedia;
+  let calls = 0;
+  const stop = startJobs({
+    media: async () => {
+      calls += 1;
+      await new Promise((resolve) => { finishMedia = resolve; });
+    },
+    extract: async () => undefined,
+    schedule: () => ({ stop: () => undefined }),
+    every: (callback, ms) => { intervals.push({ callback, ms }); return intervals.length; },
+    clear: () => undefined,
+  });
+  const mediaInterval = intervals.find(({ ms }) => ms === 60_000);
+  const extractionInterval = intervals.find(({ ms }) => ms !== 60_000);
+  assert.ok(mediaInterval);
+  assert.ok(extractionInterval);
+  mediaInterval.callback();
+  extractionInterval.callback();
+  await Promise.resolve();
+  assert.equal(calls, 1);
+  finishMedia();
+  await stop();
 });

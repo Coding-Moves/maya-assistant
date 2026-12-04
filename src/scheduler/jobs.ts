@@ -77,6 +77,7 @@ export function startJobs(
     cleanupTimetableDrafts();
   });
   let extractionRunning = false;
+  let mediaRunning = false;
   const runningUniversityPlugins = new Set<string>();
   let stopping = false;
   let stopWork: Promise<void> | null = null;
@@ -88,14 +89,9 @@ export function startJobs(
       () => pending.delete(work),
     );
   };
-  const runExtraction = async () => {
-    if (stopping || extractionRunning) return;
-    extractionRunning = true;
-    try {
-      if (config.BOT_MODE === 'separate') expirePastDueTasks();
-    } catch (error) {
-      logger.error({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Task expiry run failed');
-    }
+  const runMedia = async () => {
+    if (stopping || mediaRunning) return;
+    mediaRunning = true;
     try {
       await media();
     } catch (error) {
@@ -104,7 +100,19 @@ export function startJobs(
         'Media run failed',
       );
       logger.debug({ err: error }, 'Media run failure details');
+    } finally {
+      mediaRunning = false;
     }
+  };
+  const runExtraction = async () => {
+    if (stopping || extractionRunning) return;
+    extractionRunning = true;
+    try {
+      if (config.BOT_MODE === 'separate') expirePastDueTasks();
+    } catch (error) {
+      logger.error({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Task expiry run failed');
+    }
+    await runMedia();
     try {
       await extract();
     } catch (error) {
@@ -205,12 +213,22 @@ export function startJobs(
     },
     config.EXTRACT_INTERVAL_MIN * 60_000,
   );
+  // Retry-due media must not wait for the extraction interval: the durable
+  // queue uses 1/5/30-minute backoff. The shared guard keeps this from racing
+  // the media pass that precedes extraction.
+  const mediaTimer = every(
+    () => {
+      if (!stopping) track(runMedia());
+    },
+    60_000,
+  );
 
   return () => {
     if (stopWork) return stopWork;
     stopping = true;
     stopWork = (async () => {
       clear(extractionTimer);
+      clear(mediaTimer);
       await Promise.all(jobs.map((job) => job.stop()));
       await Promise.allSettled(pending);
       await Promise.all(scheduledUniversityPlugins.map(async (plugin) => {
