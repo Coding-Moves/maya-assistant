@@ -2,10 +2,10 @@
 
 **A self-hosted WhatsApp study assistant for university deadlines, group catch-ups, and private reminders.**
 
-Busy university chats bury the important message. Maya runs from an account you
-control, watches the groups she has joined, saves verified academic work as
-tasks, and replies only in her owner's private chat. She never posts into a
-group.
+Busy university chats bury the important message. In separate-number mode,
+Maya runs from an account you control, watches the groups she has joined, and
+records academic work as tasks. She replies only in her owner's private chat
+and never posts into a group.
 
 > **You:** Any deadline for today?
 >
