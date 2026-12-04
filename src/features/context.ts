@@ -9,6 +9,7 @@ import { recentTaskObservations } from '../db/repos/task-observations.js';
 import { lastCalendarReadAt, upcomingCalendarEvents } from './calendar-read.js';
 import { formatInTimezone, localDateInTimezone } from '../utils/time.js';
 import type { QuotedMessageReference } from '../channels/whatsapp/parse.js';
+import { installedCapability } from '../universities/builtins.js';
 
 interface Dialogue { id: number; question: string; answer: string; answerRef: string | null; createdAt: string }
 type Evidence = Record<string, unknown>;
@@ -31,6 +32,13 @@ export function recordOwnerReplyRef(text: string, messageId: string | null | und
   for (const [key, value] of outgoingReplyRefs) {
     if (value.at < Date.now() - outboundRefTtlMs) outgoingReplyRefs.delete(key);
   }
+}
+
+/** Returns the short-lived WhatsApp id for a reply Maya has just sent. */
+export function ownerReplyRefFor(text: string): string | null {
+  const entry = outgoingReplyRefs.get(text);
+  if (!entry || entry.at < Date.now() - outboundRefTtlMs) return null;
+  return entry.id;
 }
 
 function recentDialogue(now: Date, replyToRef: string | null = null, limit = 3): Dialogue[] {
@@ -171,7 +179,7 @@ export function separateContext(
 
   if (wantsAcademicStatus) {
     const since = new Date(now.getTime() - 14 * 24 * 60 * 60_000).toISOString();
-    for (const source of ['nfc-cms', 'vu-classic-todo', 'owner-report']) {
+    for (const source of ['nfc-cms', 'nfc-public-news', 'vu-classic-todo', 'vu-academic-calendar', 'owner-report']) {
       for (const observation of recentTaskObservations(source, since).slice(-8)) add({
         kind: 'academic_observation', source, title: observation.title, subject: observation.subject,
         status: observation.status, dueAt: observation.dueAt, observedAt: observation.observedAt,
@@ -214,19 +222,14 @@ export function separateContext(
     id: message.id, at: message.sentAt, author: message.senderName,
     text: safeText(message.text.slice(0, 500)) });
 
-  const sourceState = (source: string) => db.prepare<[string], { last_success_at: string | null; last_failure_at: string | null }>(
-    'SELECT last_success_at, last_failure_at FROM source_sync_state WHERE source = ?',
-  ).get(source);
-  const vu = sourceState('vu-classic-todo');
-  const nfc = sourceState('nfc-cms');
+  const vu = installedCapability('vu', 'assignments');
+  const nfc = installedCapability('nfc-iet', 'assignments');
   return JSON.stringify({
     nowUtc: now.toISOString(), nowLocal: formatInTimezone(now), timezone: config.TIMEZONE,
     selectedGroupNames: explicitGroup ? groups.filter(({ id }) => groupIds.includes(id)).map(({ name }) => name) : [],
     groupSelectionAmbiguous: ambiguousGroup,
-    vuSync: config.VU_LMS_SYNC ? { schedule: config.VU_SYNC_CRON, lastSuccessAt: vu?.last_success_at ?? null,
-      lastFailureAt: vu?.last_failure_at ?? null } : { enabled: false },
-    nfcSync: config.NFC_CMS_SYNC ? { schedule: config.NFC_SYNC_CRON, lastSuccessAt: nfc?.last_success_at ?? null,
-      lastFailureAt: nfc?.last_failure_at ?? null } : { enabled: false },
+    vuSync: { schedule: config.VU_SYNC_CRON, ...vu },
+    nfcSync: { schedule: config.NFC_SYNC_CRON, ...nfc },
     calendarCacheReadAt: config.CALENDAR_SYNC ? lastCalendarReadAt() : null,
     recentOwnerConversation: dialogue.map(({ question: q, answer, createdAt }) => ({
       question: q.slice(0, 300), answer: answer.slice(0, 300), at: createdAt,

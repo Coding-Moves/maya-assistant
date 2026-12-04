@@ -17,7 +17,8 @@ test('daily NFC check uses the timezone, does not overlap, and stops cleanly', a
   let runs = 0;
   let finish;
   const stop = startJobs({
-    nfc: async () => {
+    universitySync: async (pluginId) => {
+      assert.equal(pluginId, 'nfc-iet');
       runs++;
       return new Promise((resolve) => { finish = resolve; });
     },
@@ -28,7 +29,7 @@ test('daily NFC check uses the timezone, does not overlap, and stops cleanly', a
     every: () => 1,
     clear: () => undefined,
   });
-  const nfc = registrations.find(({ options }) => options.name === 'maya-nfc-assignments');
+  const nfc = registrations.find(({ options }) => options.name === 'maya-nfc-academic-sync');
   assert.equal(nfc.expression, '0 7 * * *');
   assert.equal(nfc.options.timezone, 'Asia/Karachi');
   assert.equal(nfc.options.noOverlap, true);

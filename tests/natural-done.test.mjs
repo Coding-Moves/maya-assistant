@@ -10,7 +10,8 @@ const { db } = await import('../src/db/client.ts');
 const { migrate } = await import('../src/db/migrate.ts');
 const { createTask, expirePastDueTasks, openTasks } = await import('../src/db/repos/tasks.ts');
 const { handleOwnerText } = await import('../src/features/commands.ts');
-const { clearCompletionContext } = await import('../src/features/natural-done.ts');
+const { answerDiscussedTaskReference, clearCompletionContext, noteDiscussedTasks } = await import('../src/features/natural-done.ts');
+const { recordOwnerReplyRef } = await import('../src/features/context.ts');
 const { ask: askQuestion } = await import('../src/features/ask.ts');
 
 migrate();
@@ -53,6 +54,19 @@ test('ambiguous Roman Urdu completion asks by name, then accepts a name', async 
   assert.deepEqual(questions, ['Is it Math quiz?']);
 });
 
+test('ambiguous Urdu completion asks for a safe task name', async () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const first = createTask({ type: 'quiz', title: 'Urdu quiz one' });
+  const second = createTask({ type: 'assignment', title: 'Urdu assignment two' });
+  await handleOwnerText('ہو گیا', send, ask);
+  assert.match(replies.at(-1), /کون سا کام مکمل ہوا/);
+  assert.ok(openTasks().some(({ id }) => id === first));
+  assert.ok(openTasks().some(({ id }) => id === second));
+  db.prepare("UPDATE tasks SET status = 'done' WHERE id IN (?, ?)").run(first, second);
+  db.prepare("UPDATE tasks SET status = 'open' WHERE title = 'Essay'").run();
+});
+
 test('recently discussed task wins when several tasks are open', async () => {
   clearCompletionContext();
   createTask({ type: 'quiz', title: 'Science quiz' });
@@ -69,6 +83,57 @@ test('done number still uses the explicit command and small talk reaches ask', a
   assert.match(replies.at(-1), /ticked off Physics quiz/);
   await handleOwnerText('hi', send, ask);
   assert.equal(questions.at(-1), 'hi');
+});
+
+test('a one-task list establishes a safe reference for a later completion', async () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const id = createTask({ type: 'assignment', subject: 'CS301', title: 'Single listed assignment' });
+  await handleOwnerText('tasks', send, ask);
+  await handleOwnerText("I've done it", send, ask);
+  assert.match(replies.at(-1), /Single listed assignment/);
+  assert.equal(openTasks().some((task) => task.id === id), false);
+});
+
+test('empty completion wording never matches every task, and ordinal references stay ordered', async () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const first = createTask({ type: 'quiz', subject: 'CS301', title: 'First CS quiz' });
+  const second = createTask({ type: 'assignment', subject: 'MTH404', title: 'Second assignment' });
+  await handleOwnerText('Done today', send, ask);
+  assert.match(replies.at(-1), /which task|couldn't tell/i);
+  assert.ok(openTasks().some(({ id }) => id === first));
+  assert.ok(openTasks().some(({ id }) => id === second));
+  await handleOwnerText('tasks', send, ask);
+  await handleOwnerText('What about the second one?', send, ask);
+  assert.match(replies.at(-1), /Second assignment/);
+  await handleOwnerText('I completed the first one', send, ask);
+  assert.equal(openTasks().some(({ id }) => id === first), false);
+  assert.equal(openTasks().some(({ id }) => id === second), true);
+});
+
+test('a quoted Maya task list selects only the matching short-lived list', () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const first = createTask({ type: 'quiz', title: 'Quoted first' });
+  const second = createTask({ type: 'assignment', title: 'Quoted second' });
+  const text = 'Here are your tasks';
+  recordOwnerReplyRef(text, 'maya-list-message');
+  noteDiscussedTasks([{ id: first }, { id: second }], text);
+  assert.match(answerDiscussedTaskReference('Tell me its deadline', 'maya-list-message')?.text ?? '', /Which task/i);
+  assert.match(answerDiscussedTaskReference('What about the second one?', 'maya-list-message')?.text ?? '', /Quoted second/);
+  assert.equal(answerDiscussedTaskReference('What about the second one?', 'other-message'), null);
+});
+
+test('ambiguous course abbreviation asks instead of completing a task', async () => {
+  clearCompletionContext();
+  db.prepare("UPDATE tasks SET status = 'done' WHERE status = 'open'").run();
+  const cs101 = createTask({ type: 'quiz', subject: 'CS101', title: 'Quiz' });
+  const cs301 = createTask({ type: 'quiz', subject: 'CS301', title: 'Quiz' });
+  await handleOwnerText('Done today CS quiz', send, ask);
+  assert.match(replies.at(-1), /Which one|CS101|CS301/i);
+  assert.ok(openTasks().some(({ id }) => id === cs101));
+  assert.ok(openTasks().some(({ id }) => id === cs301));
 });
 
 test('duplicate quiz titles are distinguished by course and a short numbered follow-up', async () => {

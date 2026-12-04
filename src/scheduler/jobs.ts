@@ -7,8 +7,8 @@ import { remindImportantCalendarEvents } from '../features/calendar-reminders.js
 import { extractOnce } from '../features/extract.js';
 import { processPendingMedia } from '../features/media.js';
 import { runWeeklyPlan } from '../features/weeklyPlan.js';
-import { syncVuClassicTodo } from '../features/vu.js';
-import { syncNfcAssignments } from '../features/nfc.js';
+import { enabledUniversityPlugins, stopInstalledUniversityPlugin, syncInstalledUniversityPlugin } from '../universities/builtins.js';
+import type { UniversityPlugin, UniversitySyncResult } from '../universities/plugin.js';
 import { sendToOwner } from '../channels/whatsapp/send.js';
 import { logger } from '../utils/logger.js';
 import { cleanupMemories } from '../db/repos/memories.js';
@@ -17,6 +17,7 @@ import { sendDueOwnerReminders } from '../features/owner-reminders.js';
 import { expirePastDueTasks } from '../db/repos/tasks.js';
 import { cleanupDialogue } from '../features/context.js';
 import { pruneInactiveMediaJobs } from '../db/repos/media.js';
+import { sendAcademicEventNotifications } from '../features/academic-events.js';
 
 export type JobName = 'morning' | 'evening' | 'weekly';
 export type JobResult = 'sent' | 'not-sent' | 'busy' | 'failed';
@@ -28,8 +29,9 @@ interface JobDependencies {
   media: typeof processPendingMedia;
   calendar: typeof syncCalendarOnce;
   calendarRead: typeof syncUpcomingCalendarEvents;
-  vu: typeof syncVuClassicTodo;
-  nfc: typeof syncNfcAssignments;
+  universitySync: (id: string) => Promise<UniversitySyncResult>;
+  universityStop: (id: string) => Promise<void>;
+  enabledUniversityPlugins: () => UniversityPlugin[];
   schedule: typeof cron.schedule;
   every: typeof setInterval;
   clear: typeof clearInterval;
@@ -43,7 +45,8 @@ export async function runJob(name: JobName): Promise<JobResult> {
     const sent =
       name === 'weekly' ? await runWeeklyPlan() : await runDigest(name);
     const calendarSent = name === 'morning' ? await remindImportantCalendarEvents() : false;
-    return sent || calendarSent ? 'sent' : 'not-sent';
+    const academicSent = await sendAcademicEventNotifications();
+    return sent || calendarSent || academicSent > 0 ? 'sent' : 'not-sent';
   } catch (error) {
     logger.error(
       { job: name, errorType: error instanceof Error ? error.name : 'unknown' },
@@ -63,8 +66,9 @@ export function startJobs(
   const media = dependencies.media ?? processPendingMedia;
   const calendar = dependencies.calendar ?? syncCalendarOnce;
   const calendarRead = dependencies.calendarRead ?? syncUpcomingCalendarEvents;
-  const vu = dependencies.vu ?? syncVuClassicTodo;
-  const nfc = dependencies.nfc ?? syncNfcAssignments;
+  const universitySync = dependencies.universitySync ?? syncInstalledUniversityPlugin;
+  const universityStop = dependencies.universityStop ?? stopInstalledUniversityPlugin;
+  const enabledPlugins = dependencies.enabledUniversityPlugins ?? enabledUniversityPlugins;
   const schedule = dependencies.schedule ?? cron.schedule;
   const every = dependencies.every ?? setInterval;
   const clear = dependencies.clear ?? clearInterval;
@@ -73,8 +77,7 @@ export function startJobs(
     cleanupTimetableDrafts();
   });
   let extractionRunning = false;
-  let vuRunning = false;
-  let nfcRunning = false;
+  const runningUniversityPlugins = new Set<string>();
   let stopping = false;
   let stopWork: Promise<void> | null = null;
   const pending = new Set<Promise<unknown>>();
@@ -130,43 +133,19 @@ export function startJobs(
   const runScheduledJob = (name: JobName) => {
     if (!stopping) track(runJob(name));
   };
-  const runVu = async () => {
-    if (stopping || vuRunning) return;
-    vuRunning = true;
+  const runUniversityPlugin = async (plugin: UniversityPlugin) => {
+    if (stopping || runningUniversityPlugins.has(plugin.id)) return;
+    runningUniversityPlugins.add(plugin.id);
     try {
-      const counts = await vu();
-      logger.info({ ...counts }, 'VU Classic To Do sync completed');
-      if (counts.created || counts.updated) {
-        const parts = [counts.created ? `${counts.created} new` : '', counts.updated ? `${counts.updated} updated` : ''].filter(Boolean).join(' and ');
-        await sendToOwner(`I checked VU Classic To Do and found ${parts} academic item${counts.created + counts.updated === 1 ? '' : 's'}. I’ve updated your reminders.`);
-      }
+      const counts = await universitySync(plugin.id);
+      logger.info({ plugin: plugin.id, ...counts }, 'University plugin sync completed');
+      const notice = plugin.syncNotice(counts);
+      if (notice) await sendToOwner(notice);
     } catch (error) {
-      logger.error({ errorType: error instanceof Error ? error.name : 'unknown' }, 'VU Classic To Do sync failed');
-      await sendToOwner('I couldn’t update your VU quiz and assignment deadlines today. Please check Classic To Do directly; I’ll try again at the next scheduled check.');
+      logger.error({ plugin: plugin.id, errorType: error instanceof Error ? error.name : 'unknown' }, 'University plugin sync failed');
+      await sendToOwner(plugin.syncFailureNotice);
     } finally {
-      vuRunning = false;
-    }
-  };
-  const runNfc = async () => {
-    if (stopping || nfcRunning) return;
-    nfcRunning = true;
-    try {
-      const counts = await nfc();
-      logger.info({ ...counts }, 'NFC CMS assignment sync completed');
-      if (!counts.skipped && (counts.created || counts.statusChanged || counts.deadlineChanged || counts.missing)) {
-        const changes = [
-          counts.created ? `${counts.created} new assignment${counts.created === 1 ? '' : 's'}` : '',
-          counts.statusChanged ? `${counts.statusChanged} status change${counts.statusChanged === 1 ? '' : 's'}` : '',
-          counts.deadlineChanged ? `${counts.deadlineChanged} deadline change${counts.deadlineChanged === 1 ? '' : 's'}` : '',
-          counts.missing ? `${counts.missing} item${counts.missing === 1 ? '' : 's'} no longer listed` : '',
-        ].filter(Boolean).join(', ');
-        await sendToOwner(`I checked NFC CMS and found ${changes}. I kept missing items unresolved, so nothing was marked complete without portal evidence.`);
-      }
-    } catch (error) {
-      logger.error({ errorType: error instanceof Error ? error.name : 'unknown' }, 'NFC CMS assignment sync failed');
-      await sendToOwner('I couldn’t update your NFC assignment deadlines today. I have not attempted any upload; I’ll try again at the next scheduled check.');
-    } finally {
-      nfcRunning = false;
+      runningUniversityPlugins.delete(plugin.id);
     }
   };
 
@@ -210,22 +189,14 @@ export function startJobs(
       name: 'maya-owner-reminders',
     })] : []),
   ];
-  if (config.VU_LMS_SYNC) {
-    jobs.push(schedule(config.VU_SYNC_CRON, () => {
-      if (!stopping) track(runVu());
+  const scheduledUniversityPlugins = enabledPlugins();
+  for (const plugin of scheduledUniversityPlugins) {
+    jobs.push(schedule(plugin.schedule.cron, () => {
+      if (!stopping) track(runUniversityPlugin(plugin));
     }, {
       timezone: config.TIMEZONE,
       noOverlap: true,
-      name: 'maya-vu-classic-todo',
-    }));
-  }
-  if (config.NFC_CMS_SYNC) {
-    jobs.push(schedule(config.NFC_SYNC_CRON, () => {
-      if (!stopping) track(runNfc());
-    }, {
-      timezone: config.TIMEZONE,
-      noOverlap: true,
-      name: 'maya-nfc-assignments',
+      name: plugin.schedule.jobName,
     }));
   }
   const extractionTimer = every(
@@ -242,6 +213,13 @@ export function startJobs(
       clear(extractionTimer);
       await Promise.all(jobs.map((job) => job.stop()));
       await Promise.allSettled(pending);
+      await Promise.all(scheduledUniversityPlugins.map(async (plugin) => {
+        try {
+          await universityStop(plugin.id);
+        } catch (error) {
+          logger.error({ plugin: plugin.id, errorType: error instanceof Error ? error.name : 'unknown' }, 'University plugin shutdown failed');
+        }
+      }));
     })();
     return stopWork;
   };

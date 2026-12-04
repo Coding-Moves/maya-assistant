@@ -3,10 +3,12 @@ import { db } from '../db/client.js';
 import { markDone, openTasks, recentExpiredTasks, type Task } from '../db/repos/tasks.js';
 import { recordTaskObservation } from '../db/repos/task-observations.js';
 import { formatTaskDue } from '../utils/time.js';
+import { ownerReplyRefFor } from './context.js';
 
 const discussionMs = 10 * 60 * 1000;
 type Language = 'english' | 'roman-urdu' | 'urdu';
-let discussed: { id: number; at: number } | null = null;
+let discussed: { ids: number[]; replyRef: string | null; at: number } | null = null;
+export type NaturalDoneResult = { text: string; outcome: 'handled' | 'clarification' };
 
 function normalize(value: string): string {
   return value.toLocaleLowerCase().normalize('NFKC').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -19,12 +21,20 @@ function label(task: Task): string {
 function namedMatches(name: string, tasks: Task[]): Task[] {
   const needle = normalize(name);
   if (!needle || ['it', 'this', 'that', 'one', 'ye', 'wo', 'یہ', 'وہ'].includes(needle)) return [];
-  const words = needle.split(' ');
+  // Completion wording often includes a time filler ("done today CS quiz").
+  // It narrows neither the course nor the task, so it must not make a clear
+  // course/title match fail.
+  const ignored = new Set(['today', 'tomorrow', 'yesterday', 'the', 'my', 'a', 'an', 'ka', 'ki', 'kaam', 'aj', 'aaj']);
+  const words = needle.split(' ').filter((word) => !ignored.has(word));
+  // A completion phrase such as "Done today" contains no task identity.
+  // It must enter the safe reference/clarification path, never match every task.
+  if (words.length === 0) return [];
   return tasks.filter((task) => {
     const title = normalize(task.title);
     const full = normalize(`${task.subject ?? ''} ${task.type} ${task.title}`).split(' ');
     return title === needle || words.every((word) =>
-      full.some((part) => part === word || (/^\d{3,}$/u.test(word) && part.endsWith(word))));
+      full.some((part) => part === word || (/^\d{3,}$/u.test(word) && part.endsWith(word)) ||
+        (/^[a-z]{2,4}\d{3,}$/iu.test(part) && /^[a-z]{2,4}$/iu.test(word) && part.startsWith(word))));
   });
 }
 
@@ -87,7 +97,12 @@ export function noteDiscussedTask(answer: string): void {
   const said = ` ${normalize(answer)} `;
   const matches = tasks.filter((task) => said.includes(` ${normalize(task.title)} `) &&
     (!task.subject || said.includes(` ${normalize(task.subject)} `)));
-  discussed = matches.length === 1 ? { id: matches[0]!.id, at: Date.now() } : null;
+  discussed = matches.length === 1 ? { ids: [matches[0]!.id], replyRef: ownerReplyRefFor(answer), at: Date.now() } : null;
+}
+
+/** A deterministic task list/plan can establish the same short-lived reference as an AI answer. */
+export function noteDiscussedTasks(tasks: readonly Pick<Task, 'id'>[], answer = ''): void {
+  discussed = tasks.length > 0 ? { ids: tasks.map(({ id }) => id), replyRef: ownerReplyRefFor(answer), at: Date.now() } : null;
 }
 
 export function clearCompletionContext(): void {
@@ -95,7 +110,38 @@ export function clearCompletionContext(): void {
   if (config.OWNER_JID) db.prepare('DELETE FROM owner_task_choices WHERE actor_jid = ?').run(config.OWNER_JID);
 }
 
-export function handleNaturalDone(text: string): string | null {
+function ordinalReference(text: string): number | null {
+  const input = normalize(text);
+  if (/\b(?:first|1st|pehla|پہلا)\b/iu.test(input)) return 0;
+  if (/\b(?:second|2nd|doosra|دوسرا)\b/iu.test(input)) return 1;
+  if (/\b(?:third|3rd|teesra|تیسرا)\b/iu.test(input)) return 2;
+  if (/\b(?:last|aakhri|آخری)\b/iu.test(input)) return -1;
+  return null;
+}
+
+function discussedTasks(tasks: Task[], replyToRef: string | null = null, now = Date.now()): Task[] {
+  if (!discussed || now - discussed.at >= discussionMs) return [];
+  if (replyToRef && discussed.replyRef !== replyToRef) return [];
+  return discussed.ids.flatMap((id) => tasks.find((task) => task.id === id) ?? []);
+}
+
+/** Resolves safe first/second/last follow-ups from Maya's most recent delivered task list. */
+export function answerDiscussedTaskReference(text: string, replyToRef: string | null = null): NaturalDoneResult | null {
+  if (!/\b(?:what about|remind me|deadline|due|when|tell me|first|second|third|last)\b|کب|یاد\s*دل/iu.test(text)) return null;
+  const ordinal = ordinalReference(text);
+  const candidates = discussedTasks([...openTasks(), ...recentExpiredTasks()], replyToRef);
+  if (ordinal === null) {
+    if (candidates.length > 1 && /\b(?:it|its|that|this|one)\b|یہ|وہ/iu.test(text))
+      return { text: "I can help with that. Which task from the list do you mean?", outcome: 'clarification' };
+    return null;
+  }
+  if (candidates.length === 0 && replyToRef) return null;
+  const task = candidates[ordinal === -1 ? candidates.length - 1 : ordinal];
+  if (!task) return { text: "I couldn't tell which task you mean. Send tasks and I’ll show them again.", outcome: 'clarification' };
+  return { text: `${label(task)}${task.dueAt ? '.' : ' — no deadline recorded.'}`, outcome: 'handled' };
+}
+
+export function handleNaturalDoneResult(text: string, replyToRef: string | null = null): NaturalDoneResult | null {
   if (/^(?:help|\?|task|tasks|list)$/iu.test(text.trim()) || /^debug(?:\s|$)/iu.test(text.trim())) return null;
   const tasks = [...openTasks(), ...recentExpiredTasks()];
   const now = Date.now();
@@ -107,10 +153,16 @@ export function handleNaturalDone(text: string): string | null {
   if (completion !== null) {
     const subject = completion.subject;
     matches = namedMatches(subject, tasks);
+    const ordinal = ordinalReference(subject);
+    if (matches.length === 0 && ordinal !== null) {
+      const candidates = discussedTasks(tasks, replyToRef, now);
+      const task = candidates[ordinal === -1 ? candidates.length - 1 : ordinal];
+      matches = task ? [task] : [];
+    }
     if (matches.length === 0 && (!subject || ['it', 'this', 'that', 'one', 'ye', 'wo', 'یہ', 'وہ'].includes(normalize(subject)))) {
       const open = tasks.filter((task) => task.status === 'open');
       if (discussed && now - discussed.at < discussionMs)
-        matches = tasks.filter((task) => task.id === discussed!.id);
+        matches = discussedTasks(tasks, replyToRef, now);
       else matches = open.length ? open : tasks;
     }
   } else {
@@ -120,19 +172,26 @@ export function handleNaturalDone(text: string): string | null {
     const ordinal = /^(?:option\s*)?([1-9]\d*)$/iu.exec(choice);
     matches = ordinal ? candidates.slice(Number(ordinal[1]) - 1, Number(ordinal[1]))
       : candidates.filter((task) => namedMatches(choice, [task]).length > 0);
-    if (matches.length === 0) return reply(language, 'ambiguous',
-      candidates.map((task, i) => `${i + 1}. ${label(task)}`).join('\n'));
+    // A pending clarification is not permission to treat any later sentence
+    // as a choice. Let normal conversation continue unless it names a real
+    // candidate or uses an ordinal.
+    if (matches.length === 0) return null;
   }
-  if (matches.length === 0) return tasks.length === 0
-    ? reply(language, 'none') : reply(language, 'unknown');
+  if (matches.length === 0) return { text: tasks.length === 0
+    ? reply(language, 'none') : reply(language, 'unknown'), outcome: 'clarification' };
   if (matches.length > 1) {
     if (config.OWNER_JID) saveChoice(matches, language, now);
-    return reply(language, 'ambiguous', matches.map((task, i) => `${i + 1}. ${label(task)}`).join('\n'));
+    return { text: reply(language, 'ambiguous', matches.map((task, i) => `${i + 1}. ${label(task)}`).join('\n')), outcome: 'clarification' };
   }
   const task = matches[0]!;
   clearCompletionContext();
-  if (!markDone(task.id)) return reply(language, 'missing', label(task));
+  if (!markDone(task.id)) return { text: reply(language, 'missing', label(task)), outcome: 'clarification' };
   recordTaskObservation({ taskId: task.id, source: 'owner-report', status: 'reported_complete',
     dueAt: task.dueAt, observedAt: new Date(now).toISOString(), evidenceKind: 'owner_report' });
-  return reply(language, 'done', label(task));
+  return { text: reply(language, 'done', label(task)), outcome: 'handled' };
+}
+
+/** Compatibility helper for existing callers that need only the human reply. */
+export function handleNaturalDone(text: string, replyToRef: string | null = null): string | null {
+  return handleNaturalDoneResult(text, replyToRef)?.text ?? null;
 }

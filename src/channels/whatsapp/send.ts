@@ -1,9 +1,10 @@
-import type { WAMessageKey } from 'baileys';
+import type { WAMessageKey, WASocket } from 'baileys';
 import { config } from '../../config/env.js';
 import { logger } from '../../utils/logger.js';
 import { getConnectedSocket } from './connection.js';
 import { getOwnerChatJid, isOwnerChat } from './identity.js';
 import { recordOwnerReplyRef } from '../../features/context.js';
+import { db } from '../../db/client.js';
 
 const sentAt: { at: number }[] = [];
 const oneHourMs = 60 * 60 * 1000;
@@ -12,6 +13,25 @@ let activeAiReplies = 0;
 let typingTimer: NodeJS.Timeout | null = null;
 let presenceQueue = Promise.resolve();
 type OwnerPresence = (type: 'composing' | 'paused') => Promise<void>;
+export type OwnerReactionEmoji =
+  | '👍' | '❤️' | '🫶' | '💐' | '🌷' | '🤍'
+  | '✅' | '🙌' | '💪' | '🎉' | '🏆' | '🌟' | '✨' | '🥳' | '🎊'
+  | '😂' | '🤣' | '😄' | '😹' | '😮' | '🤯' | '🫢'
+  | '😢' | '🫂' | '💙' | '🙏' | '🤲' | '🌙' | '💝' | '🌱' | '🍀' | '🪄';
+export const ownerReactionEmojis = new Set<OwnerReactionEmoji>([
+  '👍', '❤️', '🫶', '💐', '🌷', '🤍', '✅', '🙌', '💪', '🎉', '🏆', '🌟', '✨', '🥳', '🎊',
+  '😂', '🤣', '😄', '😹', '😮', '🤯', '🫢', '😢', '🫂', '💙', '🙏', '🤲', '🌙', '💝', '🌱', '🍀', '🪄',
+]);
+const reactionRetentionMs = 30 * 24 * 60 * 60 * 1000;
+const stalePendingMs = 2 * 60 * 1000;
+
+function maintainReactionClaims(now: Date): void {
+  const timestamp = now.toISOString();
+  db.prepare("UPDATE owner_message_reactions SET state = 'unknown', updated_at = ? WHERE state = 'pending' AND updated_at < ?")
+    .run(timestamp, new Date(now.getTime() - stalePendingMs).toISOString());
+  db.prepare('DELETE FROM owner_message_reactions WHERE updated_at < ?')
+    .run(new Date(now.getTime() - reactionRetentionMs).toISOString());
+}
 
 function ownerPresence(type: 'composing' | 'paused'): Promise<void> {
   presenceQueue = presenceQueue.then(async () => {
@@ -113,6 +133,57 @@ export async function markOwnerStatusRead(key: WAMessageKey): Promise<void> {
     await sock.readMessages([key]);
   } catch (error) {
     logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not mark owner Status as viewed');
+  }
+}
+
+/**
+ * A small acknowledgement for an already-handled incoming owner message.
+ * The message-id claim is persistent, so WhatsApp redelivery cannot add a
+ * second reaction. The claim is deliberately retained after an uncertain send
+ * failure: WhatsApp may have accepted it while the response was lost, and a
+ * duplicate acknowledgement is worse than skipping a retry.
+ */
+export async function reactToOwnerMessage(
+  key: WAMessageKey,
+  emoji: OwnerReactionEmoji = '👍',
+  dependencies: { socket?: Pick<WASocket, 'sendMessage'> | null; now?: Date } = {},
+): Promise<boolean> {
+  if (config.BOT_MODE !== 'separate' || key.fromMe !== false || !key.id || !key.remoteJid ||
+    !isOwnerChat(key.remoteJid, key.remoteJidAlt) || !ownerReactionEmojis.has(emoji)) return false;
+  const now = dependencies.now ?? new Date();
+  try {
+    maintainReactionClaims(now);
+    if (db.prepare("INSERT OR IGNORE INTO owner_message_reactions (message_id, emoji, state, reacted_at, updated_at) VALUES (?, ?, 'pending', ?, ?)")
+      .run(key.id, emoji, now.toISOString(), now.toISOString()).changes !== 1) return false;
+  } catch (error) {
+    logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not claim owner reaction');
+    logger.debug({ err: error }, 'Owner reaction claim failure details');
+    return false;
+  }
+  const sock = 'socket' in dependencies ? dependencies.socket : getConnectedSocket();
+  if (!sock) {
+    try {
+      db.prepare('DELETE FROM owner_message_reactions WHERE message_id = ? AND state = ?').run(key.id, 'pending');
+    } catch (error) {
+      logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not release owner reaction claim');
+    }
+    return false;
+  }
+  try {
+    await sock.sendMessage(key.remoteJid, { react: { text: emoji, key } });
+    db.prepare("UPDATE owner_message_reactions SET state = 'sent', updated_at = ? WHERE message_id = ?")
+      .run(new Date().toISOString(), key.id);
+    return true;
+  } catch (error) {
+    try {
+      db.prepare("UPDATE owner_message_reactions SET state = 'unknown', updated_at = ? WHERE message_id = ?")
+        .run(new Date().toISOString(), key.id);
+    } catch (updateError) {
+      logger.warn({ errorType: updateError instanceof Error ? updateError.name : 'unknown' }, 'Could not record uncertain owner reaction');
+    }
+    logger.warn({ errorType: error instanceof Error ? error.name : 'unknown' }, 'Could not react to owner message');
+    logger.debug({ err: error }, 'Owner reaction failure details');
+    return false;
   }
 }
 

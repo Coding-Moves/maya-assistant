@@ -1,6 +1,6 @@
 import { db } from '../client.js';
 
-export type UniversitySource = 'nfc-cms' | 'vu-classic-todo';
+export type UniversitySource = 'nfc-cms' | 'nfc-public-news' | 'vu-classic-todo' | 'vu-academic-calendar';
 
 export function universityCheckingPaused(source: UniversitySource): boolean {
   return Boolean(db.prepare<[UniversitySource], { checkingPaused: number }>(

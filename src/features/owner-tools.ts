@@ -8,6 +8,7 @@ import { getGroupPolicy, listGroupPolicies, setGroupPause, setGroupPolicy } from
 import { setUniversityCheckingPaused, universityCheckingPaused, type UniversitySource } from '../db/repos/source-controls.js';
 import { clearMemoryIds, expiredTemporaryMemories, listMemories } from '../db/repos/memories.js';
 import { markDone } from '../db/repos/tasks.js';
+import { academicEventPreferenceEnabled, setAcademicEventPreference, type AcademicEventCategory } from '../db/repos/academic-events.js';
 import { cancelOwnerReminder, createOwnerReminder, getOwnerReminder, listOwnerReminders,
   updateOwnerReminder } from '../db/repos/owner-reminders.js';
 import { activeTimetables } from '../db/repos/timetables.js';
@@ -60,9 +61,11 @@ const settingKey = z.enum(['MEDIA_ENABLED', 'MEDIA_MAX_BYTES', 'MEDIA_BATCH_SIZE
 const changeableKey = z.enum(['MEDIA_ENABLED', 'MEDIA_BATCH_SIZE', 'EXTRACT_BATCH_SIZE']);
 const groupArg = z.object({ group: z.string().trim().min(1).max(120) }).strict();
 const universityArg = z.object({ university: z.enum(['nfc', 'vu', 'both']), enabled: z.boolean() }).strict();
+const routineAcademicCategory = z.enum(['scholarship', 'result', 'announcement', 'calendar']);
 
 function selectedUniversities(university: z.output<typeof universityArg>['university']): UniversitySource[] {
-  return university === 'nfc' ? ['nfc-cms'] : university === 'vu' ? ['vu-classic-todo'] : ['nfc-cms', 'vu-classic-todo'];
+  return university === 'nfc' ? ['nfc-cms', 'nfc-public-news'] : university === 'vu'
+    ? ['vu-classic-todo', 'vu-academic-calendar'] : ['nfc-cms', 'nfc-public-news', 'vu-classic-todo', 'vu-academic-calendar'];
 }
 
 function groupId(nameOrId: string): string {
@@ -139,6 +142,18 @@ const registry: OwnerTool[] = [
     { revision: ({ university }) => selectedUniversities(university).map((source) => `${source}:${universityCheckingPaused(source)}`).join(','),
       confirm: () => true,
       preview: ({ university, enabled }) => `${enabled ? 'resume' : 'pause'} ${university === 'both' ? 'NFC and VU' : university.toUpperCase()} deadline checking` }),
+  tool('set_academic_event_notifications', 'Turn routine academic-event notifications on or off for scholarship, result announcements, general announcements, or calendar notices. Exam, assignment, quiz, fee and registration deadlines remain important reminders.', 'sensitive',
+    z.object({ category: routineAcademicCategory, enabled: z.boolean() }).strict(),
+    ({ category }) => `academic-notification:${category}`,
+    ({ category, enabled }) => {
+      setAcademicEventPreference(category, enabled);
+      const label: Record<z.output<typeof routineAcademicCategory>, string> = {
+        scholarship: 'scholarship', result: 'result-announcement', announcement: 'general announcement', calendar: 'calendar',
+      };
+      return { message: `${label[category]} notifications are now ${enabled ? 'on' : 'off'}.` };
+    },
+    { revision: ({ category }) => String(academicEventPreferenceEnabled(category as AcademicEventCategory)), confirm: () => true,
+      preview: ({ category, enabled }) => `turn ${category} notifications ${enabled ? 'on' : 'off'}` }),
   tool('reset_runtime_setting', 'Remove a non-secret runtime override and restore the deployment default.', 'reversible',
     z.object({ key: settingKey }).strict(), ({ key }) => key,
     ({ key }) => ({ message: `${key} is back to its deployment default: ${String(resetRuntimeSetting(key))}.` }),
@@ -252,7 +267,8 @@ export function isOwnerControlRequest(text: string): boolean {
   const input = text.toLocaleLowerCase();
   if (/\b(?:whatsapp|my|your)\s+status\b/iu.test(input) &&
     !/\b(?:system|service|settings?|monitoring)\b/iu.test(input)) return false;
-  return /\b(?:settings?|media\s+(?:reading|limit|size|batch|on|off|band)|(?:enable|disable|turn\s+(?:on|off))\s+media|\d+\s*mb|monitor(?:ing)?|pause|resume|health|queue|cleanup|expired|remind(?:er|ers)?|alert|system\s+status|maya\s+status|(?:nfc|vu|university)\s+(?:checking|check|monitoring))\b/iu.test(input) ||
+  return /\b(?:settings?|media\s+(?:reading|limit|size|batch|on|off|band)|(?:enable|disable|turn\s+(?:on|off))\s+(?:media|scholarship|result|announcement|calendar|notification)s?|\d+\s*mb|monitor(?:ing)?|pause|resume|health|queue|cleanup|expired|remind(?:er|ers)?|alert|system\s+status|maya\s+status|(?:nfc|vu|university)\s+(?:checking|check|monitoring))\b/iu.test(input) ||
+    /\b(?:scholarship|result|announcement|calendar)\s+notifications?\s+(?:on|off)\b/iu.test(input) ||
     (/\bgroups?\b/iu.test(input) && /\b(?:list|show|set|change|pause|resume|stop|start|enable|disable|turn|policy|monitor|reading|off|on)\b/iu.test(input)) ||
     /سیٹنگ|نگرانی|یاد\s*دلاؤ|\b(?:group|media)\s+(?:ko|ki)\s+(?:band|on|off|chalu)\b/iu.test(input);
 }

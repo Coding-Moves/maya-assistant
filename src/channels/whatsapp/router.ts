@@ -9,18 +9,69 @@ import { commentOnOwnerStatus } from '../../features/status.js';
 import { logger } from '../../utils/logger.js';
 import { isOwnerChat, verifyOwnerLid } from './identity.js';
 import { parseMessageText, quotedMessageReference, unwrapMessageContent } from './parse.js';
-import { markOwnerMessageRead, markOwnerStatusRead, sendToOwner } from './send.js';
+import {
+  markOwnerMessageRead,
+  markOwnerStatusRead,
+  reactToOwnerMessage,
+  sendToOwner,
+  type OwnerReactionEmoji,
+} from './send.js';
 import { ownerInput } from './trigger.js';
+import type { OwnerProcessingOutcome } from '../../features/commands.js';
 
 const allowedGroups = new Set(config.GROUP_ALLOWLIST);
 const botPrefix = `🤖 ${config.BOT_NAME}:`;
 const pendingOwnerReplies = new Set<Promise<void>>();
+const RECENT_OWNER_APPEND_MS = 15 * 60_000;
 
 export async function waitForOwnerReplies(): Promise<void> {
   await Promise.allSettled(pendingOwnerReplies);
 }
 
 export type GroupTextHandler = (message: WAMessage, text: string, chatName: string | null) => void;
+
+/**
+ * A reaction is an optional acknowledgement of the owner's words, not a
+ * receipt for every successful request. This stays deterministic so a model
+ * cannot add reactions to ordinary questions, group content, or replies.
+ */
+export function selectOwnerReaction(
+  input: string,
+  outcome: OwnerProcessingOutcome,
+  finalReplyDelivered: boolean,
+  messageId = input,
+): OwnerReactionEmoji | null {
+  if (outcome !== 'handled' || !finalReplyDelivered || /[?؟]/u.test(input)) return null;
+
+  const message = input.trim().toLocaleLowerCase();
+  if (!message) return null;
+
+  if (/\b(?:thank(?:s| you)?|shukriya|jazak(?:allah)?)\b|شکریہ|جزاک/iu.test(message)) return '❤️';
+  if (/\b(?:congrat(?:ulations)?|congrats|yay|woohoo|mubarak)\b|\bi(?:'ve| have)? passed\b|مبارک/iu.test(message)) return chooseReaction(['🎉', '🥳', '🏆', '🌟', '🎊'], messageId);
+  if (/\b(?:haha|hehe|lol|lmao|funny)\b|😂/iu.test(message)) return chooseReaction(['😂', '🤣', '😄', '😹'], messageId);
+  if (/\b(?:wow|really|unbelievable|no way)\b|😮/iu.test(message)) return chooseReaction(['😮', '🤯', '🫢'], messageId);
+  if (/\b(?:sorry|sad|upset|miss(?:ing)?|condolence)\b|😢|افسوس|اداس/iu.test(message)) return chooseReaction(['😢', '🫂', '💙'], messageId);
+  if (/\b(?:dua|pray(?:er)?|inshallah|good luck|allah hafiz)\b|دعا|ان شاء اللہ|اللہ حافظ/iu.test(message)) return chooseReaction(['🙏', '🤲', '🌙'], messageId);
+  if (/\b(?:love you|beautiful|so sweet|miss you)\b|پیار|خوبصورت/iu.test(message)) return chooseReaction(['🫶', '💝', '🌷', '💐'], messageId);
+  if (/\b(?:nervous|worried|wish me luck|i can do this)\b|پریشان/iu.test(message)) return chooseReaction(['💪', '🌱', '🍀', '🪄'], messageId);
+  if (/^(?:i(?:'ve| have)? )?(?:done|completed|submitted|uploaded|finished)\b|\b(?:ho gaya|ho gai|complete ho gaya)\b/iu.test(message)) return chooseReaction(['👍', '✅', '🙌'], messageId);
+  return null;
+}
+
+function chooseReaction(choices: readonly OwnerReactionEmoji[], stableKey: string): OwnerReactionEmoji {
+  let value = 0;
+  for (const character of stableKey) value = (value * 31 + character.codePointAt(0)!) >>> 0;
+  return choices[value % choices.length]!;
+}
+
+function isRecentOwnerAppend(message: WAMessage): boolean {
+  const timestamp = Number(message.messageTimestamp ?? 0);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
+  const age = Date.now() - timestamp * 1_000;
+  // A small future allowance tolerates device clock skew. Older history should
+  // stay silent even though Baileys labels it as an append during a sync.
+  return age >= -60_000 && age <= RECENT_OWNER_APPEND_MS;
+}
 
 export function attachWhatsAppRouter(
   sock: WASocket,
@@ -94,9 +145,20 @@ export function attachWhatsAppRouter(
     const work = async () => {
       void markOwnerMessageRead(message.key);
       const quoted = quotedMessageReference(message.message);
-      if (hasMedia) await handleOwnerMedia(message, sock);
-      else if (input) await handleOwnerText(input, undefined, undefined, undefined, message.key.id ?? null,
-        'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+      let finalReplyDelivered = false;
+      const sendReply = async (reply: string, kind?: 'reply' | 'progress') => {
+        const sent = await sendToOwner(reply, kind);
+        if (kind !== 'progress') finalReplyDelivered ||= sent;
+        return sent;
+      };
+      if (hasMedia) {
+        await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
+      } else if (input) {
+        const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
+          'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+        const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered, message.key.id ?? input);
+        if (emoji) void reactToOwnerMessage(message.key, emoji);
+      }
     };
     if (config.BOT_MODE === 'separate') queuedOwnerMessages += 1;
     const reply = (config.BOT_MODE === 'separate' ? ownerChain.then(work) : work()).catch((error: unknown) => {
@@ -133,11 +195,17 @@ export function attachWhatsAppRouter(
     messages,
     type,
   }: BaileysEventMap['messages.upsert']) => {
-    if (type !== 'notify') return;
+    // WhatsApp uses `append` to catch a companion device up after a brief
+    // reconnect. In separate mode, accept that only for the verified owner's
+    // private chat. Group history must stay `notify`-only so reconnecting
+    // never re-ingests older group content or re-runs extraction.
+    const acceptsOwnerAppend = config.BOT_MODE === 'separate' && type === 'append';
+    if (type !== 'notify' && !acceptsOwnerAppend) return;
     for (const message of messages) {
       const chatId = message.key.remoteJid;
       if (!chatId) continue;
       if (isJidStatusBroadcast(chatId)) {
+        if (type !== 'notify') continue;
         const author = message.key.participant;
         if (config.BOT_MODE === 'separate' && message.key.fromMe === false && author) {
           if (isOwnerChat(author)) {
@@ -160,6 +228,7 @@ export function attachWhatsAppRouter(
       if (config.BOT_MODE === 'self' && text?.startsWith(botPrefix)) continue;
 
       if (isJidGroup(chatId) && (config.BOT_MODE === 'separate' || allowedGroups.has(chatId))) {
+        if (type !== 'notify') continue;
         try {
           if (enqueueGroupMedia(message, groupNames.get(chatId) ?? null)) continue;
           if (!text) continue;
@@ -181,8 +250,10 @@ export function attachWhatsAppRouter(
           logger.debug({ err: error }, 'Group message ingest failure details');
         }
       } else if (isOwnerChat(chatId, message.key.remoteJidAlt)) {
+        if (type === 'append' && !isRecentOwnerAppend(message)) continue;
         handleOwnerMessage(message, text);
       } else if (config.BOT_MODE === 'separate' && message.key.fromMe === false) {
+        if (type === 'append' && !isRecentOwnerAppend(message)) continue;
         void verifyOwnerLid(sock, chatId).then((verified) => {
           if (active && verified) handleOwnerMessage(message, text);
         }).catch((error: unknown) => {

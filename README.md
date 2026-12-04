@@ -1,15 +1,33 @@
-# Maya 🤖
+# Maya
 
-**Your personal WhatsApp assistant that never misses a deadline.**
+**A self-hosted WhatsApp study assistant for university deadlines, group catch-ups, and private reminders.**
 
-**Development status:** Core and Phases 2–5 are implemented. The separate-number assistant now selects bounded, relevant context for private answers and can carry a short follow-up across a restart. Media reading, Google Calendar, daily VU Classic To Do checks, and read-only NFC-IET CMS assignment checks require opt-in setup. NFC uploads are deliberately not enabled yet.
+Busy university chats bury the important message. In separate-number mode,
+Maya runs from an account you control, watches the groups she has joined, and
+records academic work as tasks. She replies only in her owner's private chat
+and never posts into a group.
 
-If you're in a busy WhatsApp group (a class, a course, a team, a community), you know the problem: the important stuff gets buried. A quiz date is posted at 11 PM, someone changes the room the next morning, and by Friday it's lost under 200 messages of "ok" and "thanks". You find out the deadline was yesterday.
+> **You:** Any deadline for today?
+>
+> **Maya:** For today: *MTH501 — Quiz 2*. Due at 9:00 AM.
 
-Maya fixes that. On her own number, she quietly reads every group she has joined, keeps academic deadlines, and answers your private questions about the other groups. You can also just ask her:
+Try the same workflow without WhatsApp, Gemini, or any real data:
+[run the privacy-safe conversation demo](docs/DEMO.md).
 
-> **You:** Anything due this week?
-> **Maya:** Your MTH501 quiz is Tuesday at 9 AM, and CS101 assignment 3 is due Thursday at 11:59 PM. You've got this 🌿
+## Current status
+
+Maya is an **experimental personal deployment**, not a hosted public service.
+It is useful today for one verified owner running their own copy, but it still
+needs careful setup and live validation for each optional integration.
+
+| Capability | Status | Boundary |
+|---|---|---|
+| Private WhatsApp answers, task reminders, memories, timetable | Implemented | Owner-only; Maya stays silent in groups. |
+| Group text and supported media reading | Opt-in | Relevant content is sent to Gemini when enabled. |
+| Google Calendar task sync and cached event questions | Opt-in | Maya tasks update Calendar; Calendar edits do not update Maya tasks. |
+| VU Classic To Do and public Academic Calendar | Opt-in | Scheduled, read-only checks; not a live chat-time portal query. |
+| NFC-IET CMS assignments and public News | Opt-in | Scheduled, read-only checks; no assignment upload or submission. |
+| Other universities, multi-user accounts, NFC assignment upload | Planned | Not available yet. |
 
 ---
 
@@ -22,8 +40,8 @@ Maya fixes that. On her own number, she quietly reads every group she has joined
 - 🗂️ **Keeps memories you deliberately save** as permanent, semester/project, or temporary records. A timetable image or PDF becomes a draft you review before it replaces the active timetable. See [the memory guide](docs/MEMORY.md).
 - 🎛️ **Lets you manage safe settings privately** in separate mode: ask for current settings, a media limit up to 10 MB, group monitoring rules, or a personal reminder. Maya previews sensitive changes and waits for your confirmation. See [owner controls](docs/OWNER-CONTROLS.md).
 - 👀 **Views only your WhatsApp Status** in separate mode and sends you a short private comment when she can read its text, caption, photo, or supported video. She does not store Status content or turn it into tasks, and ignores other people's Status updates. Photo and video comments send the media to Gemini and use the configured `MEDIA_MAX_BYTES` limit, independently of `MEDIA_ENABLED` (which controls group and direct owner media). Unsupported or oversized Status media without a caption is viewed without a comment.
-- 📚 **Tracks VU Classic To Do deadlines** for quizzes and assignments through an optional daily portal check or a manual CSV import.
-- 🎓 **Tracks NFC-IET CMS assignments** through an optional read-only daily portal check. It never uploads or submits coursework automatically.
+- 📚 **Tracks VU deadlines and public academic dates** through an optional Classic To Do portal check, public Academic Calendar check, or manual CSV import.
+- 🎓 **Tracks NFC-IET assignments and public academic notices** through optional read-only CMS and News checks. It never uploads or submits coursework automatically.
 - 📅 **Connects to Google Calendar** when authorized: Maya creates events for her dated tasks, reads upcoming meetings, answers questions about them, and reminds you once on the day of events whose title contains `important`.
 - 🔒 **Runs on your own machine.** Messages and tasks are stored locally in SQLite; joined group text is sent to Gemini for analysis in separate mode.
 - 💸 **API costs depend on your Gemini plan and usage.** Check your model's pricing and set a budget alert before leaving Maya running.
@@ -84,7 +102,11 @@ Google Calendar sync is optional. To enable it, follow [the Calendar setup guide
 
 VU students can enable an optional daily check of only the assignment and quiz tables in Classic To Do, or continue using the manual CSV importer. Follow [the VU setup guide](docs/VU-CLASSIC-TODO.md). The automatic check requires private LMS credentials and a Chromium browser on the host; Maya does not read bell, notice-board, or GDB items.
 
+`VU_PUBLIC_CALENDAR_SYNC=true` additionally checks VU's public Academic Calendar without an account. It can collect official course-selection, scholarship, examination, and result-announcement dates, but it cannot see personal results, challans, registrations, or proof of submission. See [the source inventory](docs/VU-SOURCE-INVENTORY.md).
+
 NFC-IET students can enable a read-only daily Assignment-page check with credentials held in OCI Vault. Follow [the NFC CMS guide](docs/NFC-CMS.md). Maya records verified portal deadlines and states, but has no file-upload or submission feature.
+
+`NFC_PUBLIC_NEWS_SYNC=true` additionally checks NFC-IET's official public News page without an account for dated scholarship and examination notices. It cannot see personal fees, marks, result cards, or submit an assignment. See [the source inventory](docs/NFC-SOURCE-INVENTORY.md).
 
 For an always-on host, see the [hosting guide](docs/HOSTING.md). It covers the current systemd setup and optional PM2 or Docker deployments with persistent private storage. Oracle VM deployments can store Gemini, VU and Google Calendar secret values in [OCI Vault](docs/OCI-VAULT.md) while keeping only settings and secret references on the VM.
 
@@ -149,7 +171,11 @@ Maya is still experimental. See [ROADMAP.md](ROADMAP.md) for what is implemented
 
 ## Use it, fork it, make it yours
 
-Maya is a personal project, shared openly. I'm **not accepting pull requests**, but you're free to fork it, change it, and run your own version. If you build with AI coding agents, point them to [AGENTS.md](AGENTS.md) and [ROADMAP.md](ROADMAP.md). They have everything needed to build it step by step.
+Maya is shared openly for people who want to run and adapt their own copy.
+Bug fixes, tests, documentation improvements, and carefully scoped university
+integrations are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). If you
+build with AI coding agents, point them to [AGENTS.md](AGENTS.md) and
+[ROADMAP.md](ROADMAP.md).
 
 ## License
 

@@ -64,11 +64,15 @@ const envSchema = z
     GOOGLE_REFRESH_TOKEN_SECRET_OCID: vaultSecretReference,
     GOOGLE_CALENDAR_ID: z.string().trim().min(1).default('primary'),
     VU_LMS_SYNC: booleanFlag('false'),
+    // This source is public and does not require an LMS account or credentials.
+    VU_PUBLIC_CALENDAR_SYNC: booleanFlag('false'),
     VU_STUDENT_ID: z.string().trim().default(''),
     VU_STUDENT_ID_SECRET_OCID: vaultSecretReference,
     VU_PASSWORD: z.string().default(''),
     VU_PASSWORD_SECRET_OCID: vaultSecretReference,
     NFC_CMS_SYNC: booleanFlag('false'),
+    // Public NFC-IET News does not require CMS credentials.
+    NFC_PUBLIC_NEWS_SYNC: booleanFlag('false'),
     NFC_SYNC_CRON: cronExpression('0 7 * * *'),
     NFC_STUDENT_ID_SECRET_OCID: z.string().trim().default(''),
     NFC_PASSWORD_SECRET_OCID: z.string().trim().default(''),
