@@ -158,7 +158,9 @@ export function installedCapability(pluginId: 'vu' | 'nfc-iet', capability: Acad
   const state = db.prepare<[string], { success: string | null; failure: string | null }>(
     'SELECT last_success_at AS success, last_failure_at AS failure FROM source_sync_state WHERE source = ?',
   ).get(source);
-  if (state?.failure && !state.success) return { capability, state: 'failed', lastSuccessAt: null, lastFailureAt: state.failure, limitation: 'Latest source check failed' };
+  if (state?.failure && (!state.success || state.failure > state.success)) {
+    return { capability, state: 'failed', lastSuccessAt: state.success ?? null, lastFailureAt: state.failure, limitation: 'Latest source check failed' };
+  }
   if (!state?.success) return { capability, state: 'stale', lastSuccessAt: null, lastFailureAt: null, limitation: 'No successful source check yet' };
   const limitation = pluginId === 'vu' && capability === 'results'
     ? 'Public result-announcement dates only; individual marks stay private'

@@ -49,12 +49,17 @@ function taskLine(task: TaskWithSource): string {
 }
 
 function cachedSourceNote(question: string): string {
-  if (!/\bvu\b|virtual\s+university/iu.test(question)) return '';
-  const state = installedCapability('vu', 'assignments');
-  if (state.state === 'failed') return ' The last VU check failed, so this is only what is already saved.';
+  const source = /\bvu\b|virtual\s+university/iu.test(question) ? { id: 'vu' as const, label: 'VU' }
+    : /\bnfc\b|nfc[-\s]?iet|cms/iu.test(question) ? { id: 'nfc-iet' as const, label: 'NFC CMS' }
+      : null;
+  if (!source) return '';
+  const state = installedCapability(source.id, 'assignments');
+  if (state.state === 'failed') return ` The last ${source.label} check failed, so this is only what is already saved.`;
   if (state.state === 'disabled' || state.state === 'needs-configuration' || state.state === 'unauthenticated')
-    return ' VU checking is not available right now, so this is only saved information.';
-  return state.lastSuccessAt ? ` This is saved data from the last VU check (${formatInTimezone(new Date(state.lastSuccessAt))}), not a live portal check.` : '';
+    return ` ${source.label} checking is not available right now, so this is only saved information.`;
+  if (state.state === 'paused') return ` ${source.label} checking is paused, so this is only saved information.`;
+  if (state.state === 'stale') return ` ${source.label} has not completed a successful check yet, so this is only saved information.`;
+  return state.lastSuccessAt ? ` This is saved data from the last ${source.label} check (${formatInTimezone(new Date(state.lastSuccessAt))}), not a live portal check.` : '';
 }
 
 /**
