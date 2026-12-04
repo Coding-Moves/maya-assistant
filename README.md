@@ -1,15 +1,33 @@
-# Maya 🤖
+# Maya
 
-**Your personal WhatsApp assistant that never misses a deadline.**
+**A self-hosted WhatsApp study assistant for university deadlines, group catch-ups, and private reminders.**
 
-**Development status:** Core and Phases 2–5 are implemented. The separate-number assistant now selects bounded, relevant context for private answers and can carry a short follow-up across a restart. Media reading, Google Calendar, daily VU Classic To Do checks, and read-only NFC-IET CMS assignment checks require opt-in setup. NFC uploads are deliberately not enabled yet.
+Busy university chats bury the important message. Maya runs from an account you
+control, watches the groups she has joined, saves verified academic work as
+tasks, and replies only in her owner's private chat. She never posts into a
+group.
 
-If you're in a busy WhatsApp group (a class, a course, a team, a community), you know the problem: the important stuff gets buried. A quiz date is posted at 11 PM, someone changes the room the next morning, and by Friday it's lost under 200 messages of "ok" and "thanks". You find out the deadline was yesterday.
+> **You:** Any deadline for today?
+>
+> **Maya:** For today: *MTH501 — Quiz 2*. Due at 9:00 AM.
 
-Maya fixes that. On her own number, she quietly reads every group she has joined, keeps academic deadlines, and answers your private questions about the other groups. You can also just ask her:
+Try the same workflow without WhatsApp, Gemini, or any real data:
+[run the privacy-safe conversation demo](docs/DEMO.md).
 
-> **You:** Anything due this week?
-> **Maya:** Your MTH501 quiz is Tuesday at 9 AM, and CS101 assignment 3 is due Thursday at 11:59 PM. You've got this 🌿
+## Current status
+
+Maya is an **experimental personal deployment**, not a hosted public service.
+It is useful today for one verified owner running their own copy, but it still
+needs careful setup and live validation for each optional integration.
+
+| Capability | Status | Boundary |
+|---|---|---|
+| Private WhatsApp answers, task reminders, memories, timetable | Implemented | Owner-only; Maya stays silent in groups. |
+| Group text and supported media reading | Opt-in | Relevant content is sent to Gemini when enabled. |
+| Google Calendar task sync and cached event questions | Opt-in | Maya tasks update Calendar; Calendar edits do not update Maya tasks. |
+| VU Classic To Do and public Academic Calendar | Opt-in | Scheduled, read-only checks; not a live chat-time portal query. |
+| NFC-IET CMS assignments and public News | Opt-in | Scheduled, read-only checks; no assignment upload or submission. |
+| Other universities, multi-user accounts, NFC assignment upload | Planned | Not available yet. |
 
 ---
 
@@ -153,7 +171,11 @@ Maya is still experimental. See [ROADMAP.md](ROADMAP.md) for what is implemented
 
 ## Use it, fork it, make it yours
 
-Maya is a personal project, shared openly. I'm **not accepting pull requests**, but you're free to fork it, change it, and run your own version. If you build with AI coding agents, point them to [AGENTS.md](AGENTS.md) and [ROADMAP.md](ROADMAP.md). They have everything needed to build it step by step.
+Maya is shared openly for people who want to run and adapt their own copy.
+Bug fixes, tests, documentation improvements, and carefully scoped university
+integrations are welcome; start with [CONTRIBUTING.md](CONTRIBUTING.md). If you
+build with AI coding agents, point them to [AGENTS.md](AGENTS.md) and
+[ROADMAP.md](ROADMAP.md).
 
 ## License
 
