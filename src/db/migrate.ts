@@ -6,10 +6,15 @@ const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 export function migrate(): void {
   db.transaction(() => {
     const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > 8) throw new Error(`Database schema version ${version} is newer than this Maya build`);
+    if (version > 9) throw new Error(`Database schema version ${version} is newer than this Maya build`);
     const hadMessageFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").get());
     const hadOwnerDialogueFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'owner_dialogue_fts'").get());
     db.exec(schema);
+    const mediaJobColumns = db.prepare('PRAGMA table_info(media_jobs)').all() as { name: string }[];
+    if (mediaJobColumns.length > 0 && !mediaJobColumns.some(({ name }) => name === 'processing_job_id')) {
+      db.exec('ALTER TABLE media_jobs ADD COLUMN processing_job_id INTEGER REFERENCES processing_jobs(id) ON DELETE CASCADE');
+      db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_media_jobs_processing_job ON media_jobs(processing_job_id)');
+    }
     if (!hadMessageFts) db.exec("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')");
     if (!hadOwnerDialogueFts) db.exec("INSERT INTO owner_dialogue_fts(owner_dialogue_fts) VALUES ('rebuild')");
     const columns = db.prepare('PRAGMA table_info(tasks)').all() as { name: string }[];
@@ -54,6 +59,6 @@ export function migrate(): void {
       `);
     }
     db.exec('CREATE INDEX IF NOT EXISTS idx_owner_message_reactions_retention ON owner_message_reactions(updated_at)');
-    if (version < 8) db.pragma('user_version = 8');
+    if (version < 9) db.pragma('user_version = 9');
   })();
 }
