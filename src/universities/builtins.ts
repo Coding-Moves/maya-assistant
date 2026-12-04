@@ -1,24 +1,52 @@
 import { config } from '../config/env.js';
 import { db } from '../db/client.js';
 import { universityCheckingPaused } from '../db/repos/source-controls.js';
+import { recentTaskObservations } from '../db/repos/task-observations.js';
 import { syncNfcAssignments } from '../features/nfc.js';
 import { syncNfcPublicNews } from '../features/nfc-public-news.js';
 import { syncVuClassicTodo } from '../features/vu.js';
 import { syncVuAcademicCalendar } from '../features/vu-calendar.js';
-import { UniversityPluginRegistry, type AcademicCapability, type CapabilityStatus, type UniversityPlugin, type UniversitySyncResult } from './plugin.js';
+import { formatTaskDue } from '../utils/time.js';
+import { UniversityPluginRegistry, type AcademicCapability, type CapabilityStatus, type UniversityPlugin, type UniversitySyncResult, type UniversityTaskChange } from './plugin.js';
 
 export const universityPlugins = new UniversityPluginRegistry();
 
-function vuSourceLabel(): string {
-  if (config.VU_LMS_SYNC && config.VU_PUBLIC_CALENDAR_SYNC) return 'VU Classic To Do and the public Academic Calendar';
-  if (config.VU_PUBLIC_CALENDAR_SYNC) return "VU's public Academic Calendar";
-  return 'VU Classic To Do';
+function taskChanges(source: string, startedAt: string): UniversityTaskChange[] {
+  return recentTaskObservations(source, startedAt).map(({ source: changeSource, title, subject, status,
+    previousStatus, dueAt, previousDueAt, duePrecision }) => ({
+    source: changeSource, title, subject, status, previousStatus, dueAt, previousDueAt, duePrecision,
+  }));
 }
 
-function nfcSourceLabel(): string {
-  if (config.NFC_CMS_SYNC && config.NFC_PUBLIC_NEWS_SYNC) return 'NFC CMS and NFC-IET public News';
-  if (config.NFC_PUBLIC_NEWS_SYNC) return 'NFC-IET public News';
-  return 'NFC CMS';
+function describeStatus(status: string): string {
+  return ({ available: 'open', submitted: 'submitted', reviewing: 'under review', graded: 'graded', expired: 'expired', missing: 'no longer listed' } as Record<string, string>)[status] ?? status;
+}
+
+function describeChange(change: UniversityTaskChange): string {
+  const name = `*${change.subject ? `${change.subject} — ` : ''}${change.title}*`;
+  if (change.status === 'missing') return `${name} is no longer listed by the portal. I left it unchanged until you confirm it.`;
+  if (change.previousDueAt !== change.dueAt && change.dueAt) {
+    const deadline = formatTaskDue(change);
+    const before = change.previousDueAt
+      ? ` (was ${formatTaskDue({ dueAt: change.previousDueAt, duePrecision: change.duePrecision })})`
+      : '';
+    return `${name}: deadline ${change.previousDueAt ? 'changed to' : 'added for'} ${deadline}${before}.`;
+  }
+  if (change.previousStatus !== change.status) return `${name}: portal status is now ${describeStatus(change.status)}.`;
+  return `${name}: new item saved${change.dueAt ? ` — due ${formatTaskDue(change)}.` : '.'}`;
+}
+
+function readableNotice(label: string, result: UniversitySyncResult): string | null {
+  const changes = result.changes ?? [];
+  const failed = result.failedSources ?? [];
+  const lines: string[] = [];
+  if (changes.length) {
+    lines.push(`${label} update:`);
+    for (const change of changes.slice(0, 3)) lines.push(`• ${describeChange(change)}`);
+    if (changes.length > 3) lines.push(`• Plus ${changes.length - 3} more change${changes.length === 4 ? '' : 's'} saved.`);
+  }
+  if (failed.length) lines.push(`${changes.length ? '' : `${label}: `}${failed.join(' and ')} could not be checked. I’ll try again at the next scheduled check.`);
+  return lines.length ? lines.join('\n') : null;
 }
 
 const vuPlugin: UniversityPlugin = {
@@ -34,23 +62,29 @@ const vuPlugin: UniversityPlugin = {
   isEnabled: () => config.VU_LMS_SYNC || config.VU_PUBLIC_CALENDAR_SYNC,
   schedule: { cron: config.VU_SYNC_CRON, jobName: 'maya-vu-academic-sync' },
   sync: async () => {
-    const totals = { created: 0, updated: 0, unchanged: 0 };
+    const totals: UniversitySyncResult = { created: 0, updated: 0, unchanged: 0, changes: [], failedSources: [] };
     if (config.VU_LMS_SYNC) {
-      const result = await syncVuClassicTodo();
-      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+      const startedAt = new Date().toISOString();
+      try {
+        const result = await syncVuClassicTodo();
+        totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+        totals.changes!.push(...taskChanges('vu-classic-todo', startedAt));
+      } catch {
+        totals.failedSources!.push('VU Classic To Do');
+      }
     }
     if (config.VU_PUBLIC_CALENDAR_SYNC) {
-      const result = await syncVuAcademicCalendar();
-      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+      try {
+        const result = await syncVuAcademicCalendar();
+        totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+      } catch {
+        totals.failedSources!.push('the VU public Academic Calendar');
+      }
     }
     return totals;
   },
-  syncNotice: (result) => {
-    if (!result.created && !result.updated) return null;
-    const parts = [result.created ? `${result.created} new` : '', result.updated ? `${result.updated} updated` : ''].filter(Boolean).join(' and ');
-    return `I checked ${vuSourceLabel()} and found ${parts} academic item${result.created + result.updated === 1 ? '' : 's'}. I’ve saved the important dates for you.`;
-  },
-  syncFailureNotice: `I couldn’t update ${vuSourceLabel()} today. I’ll try again at the next scheduled check.`,
+  syncNotice: (result) => readableNotice('VU', result),
+  syncFailureNotice: 'I couldn’t check VU today. Your saved deadlines are still here, and I’ll try again at the next scheduled check.',
 };
 
 const nfcPlugin: UniversityPlugin = {
@@ -66,33 +100,33 @@ const nfcPlugin: UniversityPlugin = {
   isEnabled: () => config.NFC_CMS_SYNC || config.NFC_PUBLIC_NEWS_SYNC,
   schedule: { cron: config.NFC_SYNC_CRON, jobName: 'maya-nfc-academic-sync' },
   sync: async () => {
-    const totals: UniversitySyncResult = { created: 0, updated: 0, unchanged: 0, statusChanged: 0, deadlineChanged: 0, missing: 0 };
+    const totals: UniversitySyncResult = { created: 0, updated: 0, unchanged: 0, statusChanged: 0, deadlineChanged: 0, missing: 0, changes: [], failedSources: [] };
     if (config.NFC_CMS_SYNC) {
-      const result = await syncNfcAssignments();
-      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
-      totals.statusChanged! += result.statusChanged; totals.deadlineChanged! += result.deadlineChanged; totals.missing! += result.missing;
+      const startedAt = new Date().toISOString();
+      try {
+        const result = await syncNfcAssignments();
+        totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+        totals.statusChanged! += result.statusChanged; totals.deadlineChanged! += result.deadlineChanged; totals.missing! += result.missing;
+        totals.changes!.push(...taskChanges('nfc-cms', startedAt));
+      } catch {
+        totals.failedSources!.push('NFC CMS');
+      }
     }
     if (config.NFC_PUBLIC_NEWS_SYNC) {
-      const result = await syncNfcPublicNews();
-      totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+      try {
+        const result = await syncNfcPublicNews();
+        totals.created += result.created; totals.updated += result.updated; totals.unchanged += result.unchanged;
+      } catch {
+        totals.failedSources!.push('NFC-IET public News');
+      }
     }
     return totals;
   },
   syncNotice: (result) => {
-    if (result.skipped || (!result.created && !result.statusChanged && !result.deadlineChanged && !result.missing)) return null;
-    if (!config.NFC_CMS_SYNC) {
-      const parts = [result.created ? `${result.created} new` : '', result.updated ? `${result.updated} updated` : ''].filter(Boolean).join(' and ');
-      return `I checked ${nfcSourceLabel()} and found ${parts} academic item${result.created + result.updated === 1 ? '' : 's'}. I’ve saved the important dates for you.`;
-    }
-    const changes = [
-      result.created ? `${result.created} new academic item${result.created === 1 ? '' : 's'}` : '',
-      result.statusChanged ? `${result.statusChanged} status change${result.statusChanged === 1 ? '' : 's'}` : '',
-      result.deadlineChanged ? `${result.deadlineChanged} deadline change${result.deadlineChanged === 1 ? '' : 's'}` : '',
-      result.missing ? `${result.missing} item${result.missing === 1 ? '' : 's'} no longer listed` : '',
-    ].filter(Boolean).join(', ');
-    return `I checked ${nfcSourceLabel()} and found ${changes}. I kept missing CMS items unresolved, so nothing was marked complete without portal evidence.`;
+    if (result.skipped) return null;
+    return readableNotice('NFC CMS', result);
   },
-  syncFailureNotice: `I couldn’t update ${nfcSourceLabel()} today. I have not attempted any upload; I’ll try again at the next scheduled check.`,
+  syncFailureNotice: 'I couldn’t check NFC CMS today. Your saved deadlines are still here, and I’ll try again at the next scheduled check.',
 };
 
 universityPlugins.register(vuPlugin);
