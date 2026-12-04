@@ -24,6 +24,20 @@ export interface UniversitySyncResult {
   statusChanged?: number;
   deadlineChanged?: number;
   missing?: number;
+  changes?: UniversityTaskChange[];
+  failedSources?: string[];
+}
+
+/** A user-safe, evidence-backed task change from a successful portal check. */
+export interface UniversityTaskChange {
+  source: string;
+  title: string;
+  subject: string | null;
+  status: string;
+  previousStatus: string | null;
+  dueAt: string | null;
+  previousDueAt: string | null;
+  duePrecision: 'date' | 'time';
 }
 
 export interface UniversityPluginSchedule {

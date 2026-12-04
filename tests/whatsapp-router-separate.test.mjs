@@ -135,3 +135,40 @@ test('owner messages are serialized and excess work is bounded', async () => {
     assert.ok(ids.slice(0, 4).every((id) => !openTasks().some((task) => task.id === id)));
   } finally { detach(); clearOwnerIdentity(); }
 });
+
+test('a verified owner message delivered after reconnect is handled, without replaying group history', async () => {
+  setOwnerIdentity({ chatJid: '123@s.whatsapp.net', knownJids: new Set(['123@s.whatsapp.net']) });
+  const ev = new EventEmitter();
+  const detach = attachWhatsAppRouter({ ev });
+  try {
+    const taskId = createTask({ type: 'quiz', title: 'Reconnect quiz' });
+    ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [
+        { key: { id: 'owner-after-reconnect', remoteJid: '123@s.whatsapp.net', fromMe: false },
+          message: { conversation: `done ${taskId}` }, messageTimestamp: Math.floor(Date.now() / 1_000) },
+        { key: { id: 'group-history', remoteJid: 'allowed@g.us', fromMe: false },
+          message: { conversation: 'Older group deadline' }, messageTimestamp: 1_700_000_000 },
+      ],
+    });
+    await waitForOwnerReplies();
+    assert.equal(openTasks().some(({ id }) => id === taskId), false);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM messages WHERE text = 'Older group deadline'").get().n, 0);
+  } finally { detach(); clearOwnerIdentity(); }
+});
+
+test('old owner history delivered as append remains silent after reconnect', async () => {
+  setOwnerIdentity({ chatJid: '123@s.whatsapp.net', knownJids: new Set(['123@s.whatsapp.net']) });
+  const ev = new EventEmitter();
+  const detach = attachWhatsAppRouter({ ev });
+  try {
+    const taskId = createTask({ type: 'quiz', title: 'Old reconnect quiz' });
+    ev.emit('messages.upsert', {
+      type: 'append',
+      messages: [{ key: { id: 'old-owner-history', remoteJid: '123@s.whatsapp.net', fromMe: false },
+        message: { conversation: `done ${taskId}` }, messageTimestamp: Math.floor(Date.now() / 1_000) - 16 * 60 }],
+    });
+    await waitForOwnerReplies();
+    assert.equal(openTasks().some(({ id }) => id === taskId), true);
+  } finally { detach(); clearOwnerIdentity(); }
+});

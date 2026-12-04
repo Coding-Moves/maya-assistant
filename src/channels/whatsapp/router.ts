@@ -22,6 +22,7 @@ import type { OwnerProcessingOutcome } from '../../features/commands.js';
 const allowedGroups = new Set(config.GROUP_ALLOWLIST);
 const botPrefix = `🤖 ${config.BOT_NAME}:`;
 const pendingOwnerReplies = new Set<Promise<void>>();
+const RECENT_OWNER_APPEND_MS = 15 * 60_000;
 
 export async function waitForOwnerReplies(): Promise<void> {
   await Promise.allSettled(pendingOwnerReplies);
@@ -61,6 +62,15 @@ function chooseReaction(choices: readonly OwnerReactionEmoji[], stableKey: strin
   let value = 0;
   for (const character of stableKey) value = (value * 31 + character.codePointAt(0)!) >>> 0;
   return choices[value % choices.length]!;
+}
+
+function isRecentOwnerAppend(message: WAMessage): boolean {
+  const timestamp = Number(message.messageTimestamp ?? 0);
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return false;
+  const age = Date.now() - timestamp * 1_000;
+  // A small future allowance tolerates device clock skew. Older history should
+  // stay silent even though Baileys labels it as an append during a sync.
+  return age >= -60_000 && age <= RECENT_OWNER_APPEND_MS;
 }
 
 export function attachWhatsAppRouter(
@@ -185,11 +195,17 @@ export function attachWhatsAppRouter(
     messages,
     type,
   }: BaileysEventMap['messages.upsert']) => {
-    if (type !== 'notify') return;
+    // WhatsApp uses `append` to catch a companion device up after a brief
+    // reconnect. In separate mode, accept that only for the verified owner's
+    // private chat. Group history must stay `notify`-only so reconnecting
+    // never re-ingests older group content or re-runs extraction.
+    const acceptsOwnerAppend = config.BOT_MODE === 'separate' && type === 'append';
+    if (type !== 'notify' && !acceptsOwnerAppend) return;
     for (const message of messages) {
       const chatId = message.key.remoteJid;
       if (!chatId) continue;
       if (isJidStatusBroadcast(chatId)) {
+        if (type !== 'notify') continue;
         const author = message.key.participant;
         if (config.BOT_MODE === 'separate' && message.key.fromMe === false && author) {
           if (isOwnerChat(author)) {
@@ -212,6 +228,7 @@ export function attachWhatsAppRouter(
       if (config.BOT_MODE === 'self' && text?.startsWith(botPrefix)) continue;
 
       if (isJidGroup(chatId) && (config.BOT_MODE === 'separate' || allowedGroups.has(chatId))) {
+        if (type !== 'notify') continue;
         try {
           if (enqueueGroupMedia(message, groupNames.get(chatId) ?? null)) continue;
           if (!text) continue;
@@ -233,8 +250,10 @@ export function attachWhatsAppRouter(
           logger.debug({ err: error }, 'Group message ingest failure details');
         }
       } else if (isOwnerChat(chatId, message.key.remoteJidAlt)) {
+        if (type === 'append' && !isRecentOwnerAppend(message)) continue;
         handleOwnerMessage(message, text);
       } else if (config.BOT_MODE === 'separate' && message.key.fromMe === false) {
+        if (type === 'append' && !isRecentOwnerAppend(message)) continue;
         void verifyOwnerLid(sock, chatId).then((verified) => {
           if (active && verified) handleOwnerMessage(message, text);
         }).catch((error: unknown) => {

@@ -35,10 +35,25 @@ export function recordTaskObservation(observation: TaskObservation): Observation
   return { changed, previous };
 }
 
-export function recentTaskObservations(source: string, since: string): Array<TaskObservation & { title: string; subject: string | null }> {
-  return db.prepare<[string, string], TaskObservation & { title: string; subject: string | null }>(`
+export interface RecentTaskObservation extends TaskObservation {
+  title: string;
+  subject: string | null;
+  duePrecision: 'date' | 'time';
+  previousStatus: string | null;
+  previousDueAt: string | null;
+}
+
+export function recentTaskObservations(source: string, since: string): RecentTaskObservation[] {
+  return db.prepare<[string, string], RecentTaskObservation>(`
     SELECT o.task_id AS taskId, o.source, o.observed_status AS status, o.due_at AS dueAt,
-      o.observed_at AS observedAt, o.evidence_kind AS evidenceKind, t.title, t.subject
+      o.observed_at AS observedAt, o.evidence_kind AS evidenceKind, t.title, t.subject,
+      t.due_precision AS duePrecision,
+      (SELECT prior.observed_status FROM task_observations prior
+        WHERE prior.task_id = o.task_id AND prior.source = o.source AND prior.id < o.id
+        ORDER BY prior.id DESC LIMIT 1) AS previousStatus,
+      (SELECT prior.due_at FROM task_observations prior
+        WHERE prior.task_id = o.task_id AND prior.source = o.source AND prior.id < o.id
+        ORDER BY prior.id DESC LIMIT 1) AS previousDueAt
     FROM task_observations o JOIN tasks t ON t.id = o.task_id
     WHERE o.source = ? AND o.observed_at >= ? ORDER BY o.id ASC
   `).all(source, since);

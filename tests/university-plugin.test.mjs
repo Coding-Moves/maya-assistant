@@ -97,3 +97,25 @@ test('scheduler can run a third university plugin without core changes', async (
   await stop();
   assert.equal(stopped, 1);
 });
+
+test('NFC notices name the changed assignment and its actual deadline', () => {
+  const notice = universityPlugins.plugin('nfc-iet').syncNotice({
+    created: 0, updated: 1, unchanged: 0, statusChanged: 0, deadlineChanged: 1, missing: 0,
+    changes: [{ source: 'nfc-cms', subject: 'CS101', title: 'Assignment 2', status: 'available', previousStatus: 'available',
+      dueAt: '2026-12-10T05:00:00.000Z', previousDueAt: '2026-12-09T05:00:00.000Z', duePrecision: 'time' }],
+  });
+  assert.match(notice, /NFC CMS update/);
+  assert.match(notice, /\*CS101 — Assignment 2\*/);
+  assert.match(notice, /deadline changed to/);
+  assert.doesNotMatch(notice, /1 deadline change/);
+});
+
+test('university notices preserve successful changes when another source fails', () => {
+  const notice = universityPlugins.plugin('vu').syncNotice({
+    created: 1, updated: 0, unchanged: 0, changes: [{ source: 'vu-classic-todo', subject: 'MTH404', title: 'Quiz 2',
+      status: 'available', previousStatus: null, dueAt: '2026-12-10T05:00:00.000Z', previousDueAt: null, duePrecision: 'time' }],
+    failedSources: ['the VU public Academic Calendar'],
+  });
+  assert.match(notice, /\*MTH404 — Quiz 2\*/);
+  assert.match(notice, /public Academic Calendar could not be checked/);
+});
