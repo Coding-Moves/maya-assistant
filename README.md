@@ -2,6 +2,11 @@
 
 **A self-hosted WhatsApp study assistant for university deadlines, group catch-ups, and private reminders.**
 
+Learn the product boundaries at [maya.codingmoves.com](https://maya.codingmoves.com/),
+or see its concise [Coding Moves Lab listing](https://codingmoves.com/lab/maya/).
+The checked-in [product facts](docs/PRODUCT-FACTS.md) keep both public pages
+and this README aligned.
+
 Busy university chats bury the important message. In separate-number mode,
 Maya runs from an account you control, watches the groups she has joined, and
 records academic work as tasks. She replies only in her owner's private chat
