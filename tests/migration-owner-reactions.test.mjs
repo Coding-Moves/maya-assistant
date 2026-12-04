@@ -28,5 +28,5 @@ test('upgrades the legacy reaction constraint without losing acknowledgement cla
   assert.doesNotThrow(() => {
     db.prepare("INSERT INTO owner_message_reactions (message_id, emoji, state, reacted_at, updated_at) VALUES ('new-affection', '🫶', 'sent', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')").run();
   });
-  assert.equal(db.pragma('user_version', { simple: true }), 8);
+  assert.equal(db.pragma('user_version', { simple: true }), 10);
 });

@@ -134,14 +134,18 @@ test('skips images without academic text and uses a caption when oversized', asy
 
 test('quarantines a media item after three failed attempts and leaves no pending job', async () => {
   enqueueGroupMedia(image('media-4'), 'Class');
-  const fail = () => processPendingMedia({
+  const fail = (now) => processPendingMedia({
     socket: {},
     download: async () => { throw new Error('download failed'); },
     recognize: async () => { throw new Error('Should not call Gemini'); },
+    now,
   });
-  await fail();
-  await fail();
-  await fail();
+  // The queue is created with the real clock; begin just after it so this
+  // test only controls retry timing, not insertion time.
+  const start = new Date(Date.now() + 1_000);
+  await fail(start);
+  await fail(new Date(start.getTime() + 60_000));
+  await fail(new Date(start.getTime() + 6 * 60_000));
   assert.equal(db.prepare("SELECT processed FROM messages WHERE external_id = 'media-4'").get().processed, -1);
   assert.equal(db.prepare("SELECT text FROM messages WHERE external_id = 'media-4'").get().text, '');
   assert.ok(!recentMessages(['allowed@g.us'], 20).some((message) => message.externalId === 'media-4'));

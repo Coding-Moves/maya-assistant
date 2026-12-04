@@ -1,4 +1,5 @@
 import { downloadMediaMessage, proto, type WAMessage, type WASocket } from 'baileys';
+import { ApiError } from '@google/genai';
 import { readAcademicMedia } from '../ai/gemini.js';
 import { getConnectedSocket } from '../channels/whatsapp/connection.js';
 import { unwrapMessageContent } from '../channels/whatsapp/parse.js';
@@ -6,7 +7,7 @@ import { config } from '../config/env.js';
 import { getRuntimeSetting } from '../config/runtime.js';
 import { db } from '../db/client.js';
 import { isGroupEnabled } from '../db/repos/group-policies.js';
-import { completeMediaJob, enqueueMediaJob, failMediaJob, pendingMediaJobs, skipMediaJob } from '../db/repos/media.js';
+import { claimPendingMediaJobs, completeMediaJob, enqueueMediaJob, failMediaJob, skipMediaJob } from '../db/repos/media.js';
 import { logger } from '../utils/logger.js';
 import { ingestGroupMessage } from './ingest.js';
 
@@ -96,7 +97,7 @@ export function enqueueGroupMedia(message: WAMessage, chatName: string | null): 
     const id = ingestGroupMessage(message, details.caption ?? '[Media awaiting reading]', chatName);
     if (id === null) return;
     const payload = Buffer.from(proto.WebMessageInfo.encode(message).finish());
-    enqueueMediaJob(id, payload, details.mimeType, details.caption);
+    enqueueMediaJob(id, payload, details.mimeType, details.caption, `whatsapp:${chatId}:${message.key.id}`);
   })();
   return true;
 }
@@ -141,6 +142,7 @@ export async function processPendingMedia(
     socket?: WASocket | null;
     download?: DownloadMedia;
     recognize?: RecognizeMedia;
+    now?: Date;
   } = {},
 ): Promise<void> {
   if (!getRuntimeSetting('MEDIA_ENABLED')) return;
@@ -149,7 +151,8 @@ export async function processPendingMedia(
   const fetchMedia = dependencies.download ?? download;
   const recognize = dependencies.recognize ?? readAcademicMedia;
 
-  for (const job of pendingMediaJobs(getRuntimeSetting('MEDIA_BATCH_SIZE') as number)) {
+  const now = dependencies.now ?? new Date();
+  for (const job of claimPendingMediaJobs(getRuntimeSetting('MEDIA_BATCH_SIZE') as number, now)) {
     try {
       const message = proto.WebMessageInfo.decode(job.payload) as WAMessage;
       const bytes = await readMediaBytes(message, socket, fetchMedia,
@@ -177,9 +180,16 @@ export async function processPendingMedia(
           ? 'Group media skipped: streamed size limit exceeded' : 'Group media skipped: file type mismatch');
         continue;
       }
-      const quarantined = failMediaJob(job.messageId);
+      const category = error instanceof ApiError && error.status === 429
+        ? 'rate_limit'
+        : error instanceof ApiError || (error instanceof TypeError && /(?:timeout|fetch failed)/iu.test(error.message))
+          ? 'timeout'
+          : error instanceof MediaEmptyError
+            ? 'malformed'
+            : 'unknown';
+      const quarantined = failMediaJob(job.messageId, category, now);
       logger.error(
-        { messageId: job.messageId, quarantined, errorType: error instanceof Error ? error.name : 'unknown' },
+        { messageId: job.messageId, correlationId: job.correlationId, quarantined, errorType: error instanceof Error ? error.name : 'unknown' },
         'Could not read group media',
       );
       logger.debug({ err: error }, 'Media reading failure details');
