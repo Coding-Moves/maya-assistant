@@ -157,6 +157,22 @@ test('a verified owner message delivered after reconnect is handled, without rep
   } finally { detach(); clearOwnerIdentity(); }
 });
 
+test('a duplicate owner delivery changes a task and replies only once', async () => {
+  setOwnerIdentity({ chatJid: '123@s.whatsapp.net', knownJids: new Set(['123@s.whatsapp.net']) });
+  const ev = new EventEmitter();
+  const detach = attachWhatsAppRouter({ ev });
+  try {
+    const taskId = createTask({ type: 'quiz', title: 'Exactly once quiz' });
+    const duplicate = { key: { id: 'duplicate-owner-delivery', remoteJid: '123@s.whatsapp.net', fromMe: false },
+      message: { conversation: `done ${taskId}` }, messageTimestamp: Math.floor(Date.now() / 1_000) };
+    ev.emit('messages.upsert', { type: 'notify', messages: [duplicate, duplicate] });
+    await waitForOwnerReplies();
+    assert.equal(openTasks().some((task) => task.id === taskId), false);
+    assert.equal(db.prepare("SELECT state FROM incoming_message_receipts WHERE idempotency_key = ?")
+      .get('whatsapp:123@s.whatsapp.net:duplicate-owner-delivery').state, 'completed');
+  } finally { detach(); clearOwnerIdentity(); }
+});
+
 test('old owner history delivered as append remains silent after reconnect', async () => {
   setOwnerIdentity({ chatJid: '123@s.whatsapp.net', knownJids: new Set(['123@s.whatsapp.net']) });
   const ev = new EventEmitter();

@@ -1,6 +1,7 @@
 import { isJidBroadcast, isJidGroup, isJidStatusBroadcast, jidNormalizedUser, type BaileysEventMap, type GroupMetadata, type WAMessage, type WAMessageKey, type WASocket } from 'baileys';
 import { config } from '../../config/env.js';
 import { deactivateGroup, rememberGroup as storeGroup, replaceJoinedGroups } from '../../db/repos/groups.js';
+import { claimIncomingReceipt, completeIncomingReceipt, retryIncomingReceipt } from '../../db/repos/incoming-receipts.js';
 import { ingestGroupMessage } from '../../features/ingest.js';
 import { enqueueGroupMedia } from '../../features/media.js';
 import { handleOwnerMedia } from '../../features/owner-media.js';
@@ -143,6 +144,10 @@ export function attachWhatsAppRouter(
       return;
     }
     const work = async () => {
+      const receiptKey = config.BOT_MODE === 'separate' && message.key.id && message.key.remoteJid
+        ? `whatsapp:${message.key.remoteJid}:${message.key.id}`
+        : null;
+      if (receiptKey && claimIncomingReceipt(receiptKey) !== 'claimed') return;
       void markOwnerMessageRead(message.key);
       const quoted = quotedMessageReference(message.message);
       let finalReplyDelivered = false;
@@ -151,13 +156,19 @@ export function attachWhatsAppRouter(
         if (kind !== 'progress') finalReplyDelivered ||= sent;
         return sent;
       };
-      if (hasMedia) {
-        await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
-      } else if (input) {
-        const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
-          'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
-        const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered, message.key.id ?? input);
-        if (emoji) void reactToOwnerMessage(message.key, emoji);
+      try {
+        if (hasMedia) {
+          await handleOwnerMedia(message, sock, undefined, handleOwnerText, undefined, undefined, sendReply);
+        } else if (input) {
+          const outcome = await handleOwnerText(input, sendReply, undefined, undefined, message.key.id ?? null,
+            'owner_text', { jid: message.key.remoteJid, alternateJid: message.key.remoteJidAlt }, quoted?.id ?? null, quoted);
+          const emoji = selectOwnerReaction(input, outcome, finalReplyDelivered, message.key.id ?? input);
+          if (emoji) void reactToOwnerMessage(message.key, emoji);
+        }
+        if (receiptKey) completeIncomingReceipt(receiptKey);
+      } catch (error) {
+        if (receiptKey) retryIncomingReceipt(receiptKey, 'unknown');
+        throw error;
       }
     };
     if (config.BOT_MODE === 'separate') queuedOwnerMessages += 1;

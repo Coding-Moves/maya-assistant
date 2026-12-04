@@ -6,7 +6,7 @@ const schema = readFileSync(new URL('./schema.sql', import.meta.url), 'utf8');
 export function migrate(): void {
   db.transaction(() => {
     const version = Number(db.pragma('user_version', { simple: true }));
-    if (version > 9) throw new Error(`Database schema version ${version} is newer than this Maya build`);
+    if (version > 10) throw new Error(`Database schema version ${version} is newer than this Maya build`);
     const hadMessageFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'").get());
     const hadOwnerDialogueFts = Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'owner_dialogue_fts'").get());
     db.exec(schema);
@@ -59,6 +59,6 @@ export function migrate(): void {
       `);
     }
     db.exec('CREATE INDEX IF NOT EXISTS idx_owner_message_reactions_retention ON owner_message_reactions(updated_at)');
-    if (version < 9) db.pragma('user_version = 9');
+    if (version < 10) db.pragma('user_version = 10');
   })();
 }

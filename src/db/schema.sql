@@ -69,6 +69,21 @@ CREATE TABLE IF NOT EXISTS owner_agent_requests (
   PRIMARY KEY (actor_jid, source_ref)
 );
 
+-- A compact receipt ledger for private inbound WhatsApp messages. This is
+-- separate from conversation content so redeliveries cannot repeat replies or
+-- owner-side effects after reconnecting.
+CREATE TABLE IF NOT EXISTS incoming_message_receipts (
+  idempotency_key TEXT PRIMARY KEY,
+  correlation_id TEXT NOT NULL UNIQUE,
+  state TEXT NOT NULL CHECK (state IN ('received', 'processing', 'completed', 'retrying', 'failed')),
+  lease_until TEXT,
+  error_category TEXT CHECK (error_category IN ('timeout', 'rate_limit', 'malformed', 'unknown')),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  completed_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_incoming_message_receipts_recovery ON incoming_message_receipts(state, lease_until);
+
 -- A short-lived, owner-bound preview of task changes extracted from owner text or media.
 CREATE TABLE IF NOT EXISTS owner_task_update_drafts (
   actor_jid TEXT PRIMARY KEY,
