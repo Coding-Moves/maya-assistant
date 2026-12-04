@@ -20,9 +20,13 @@ for (const [file, expectedUrl] of pages) {
   const title = attribute(source, '<title>([^<]+)</title>');
   const description = attribute(source, '<meta\\s+name="description"\\s+content="([^"]+)"');
   const canonical = attribute(source, '<link\\s+rel="canonical"\\s+href="([^"]+)"');
+  const ogTitle = attribute(source, '<meta\\s+property="og:title"\\s+content="([^"]+)"');
+  const ogDescription = attribute(source, '<meta\\s+property="og:description"\\s+content="([^"]+)"');
   const ogUrl = attribute(source, '<meta\\s+property="og:url"\\s+content="([^"]+)"');
-  if (!title || !description || canonical !== expectedUrl || ogUrl !== expectedUrl) {
-    throw new Error(`${file} is missing consistent title, description, canonical URL, or Open Graph URL`);
+  const twitterCard = attribute(source, '<meta\\s+name="twitter:card"\\s+content="([^"]+)"');
+  if (!title || !description || !ogTitle || !ogDescription || twitterCard !== 'summary' ||
+      canonical !== expectedUrl || ogUrl !== expectedUrl) {
+    throw new Error(`${file} is missing consistent title, description, canonical URL, Open Graph metadata, or Twitter card metadata`);
   }
   if (source.includes('codingmoves.com/lab/contact/')) {
     throw new Error(`${file} still points at the old Lab contact route`);
