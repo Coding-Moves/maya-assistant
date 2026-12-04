@@ -29,6 +29,11 @@ for (const [file, expectedUrl] of pages) {
   }
 }
 
+const home = readFileSync(resolve(root, 'site/index.html'), 'utf8');
+if (!home.includes('https://codingmoves.com/services/contact/?topic=university-plugin')) {
+  throw new Error('The university-integration call to action does not prefill the Services enquiry topic');
+}
+
 const sitemap = readFileSync(resolve(root, 'site/sitemap.xml'), 'utf8');
 const robots = readFileSync(resolve(root, 'site/robots.txt'), 'utf8');
 for (const [, expectedUrl] of pages) {

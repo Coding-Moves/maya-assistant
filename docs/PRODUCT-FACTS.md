@@ -19,7 +19,8 @@ competing copies of the same page.
   <https://github.com/Coding-Moves/maya-assistant>
 - **Dedicated product site:** <https://maya.codingmoves.com/>
 - **Coding Moves Lab listing:** <https://codingmoves.com/lab/maya/>
-- **Custom-integration enquiry:** <https://codingmoves.com/services/contact/>
+- **Custom-integration enquiry:**
+  <https://codingmoves.com/services/contact/?topic=university-plugin>
 
 ## What is available today
 
