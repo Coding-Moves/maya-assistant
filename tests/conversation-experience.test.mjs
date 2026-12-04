@@ -13,6 +13,7 @@ const { createTask, openTasks } = await import('../src/db/repos/tasks.ts');
 const { answerAcademicQuestion } = await import('../src/features/academic-answers.ts');
 const { handleOwnerText } = await import('../src/features/commands.ts');
 const { clearCompletionContext } = await import('../src/features/natural-done.ts');
+const { localDateInTimezone } = await import('../src/utils/time.ts');
 migrate();
 after(() => db.close());
 
@@ -92,6 +93,21 @@ test('Done today CS quiz resolves an unambiguous CS301 course shorthand without 
   assert.match(reply, /CS301 — Quiz 3/);
   assert.equal(asked, false);
   assert.equal(openTasks().some((task) => task.id === id), false);
+});
+
+test('a deadline question uses saved tasks without calling the task-update or chat model', async () => {
+  const now = new Date();
+  const localToday = localDateInTimezone(now);
+  const dueAt = new Date(`${localToday}T12:00:00+05:00`).toISOString();
+  createTask({ type: 'quiz', subject: 'CS401', title: 'Today quiz', dueAt });
+  let reply = '';
+  let asked = false;
+  await handleOwnerText('Any deadline for today?', async (text) => { reply = text; return true; }, async () => {
+    asked = true;
+    throw new Error('The chat model must not run for a deadline question');
+  });
+  assert.match(reply, /CS401 — Today quiz/);
+  assert.equal(asked, false);
 });
 
 test('headlines ask a useful clarification instead of being mistaken for group history', async () => {
