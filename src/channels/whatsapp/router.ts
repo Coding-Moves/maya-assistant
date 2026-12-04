@@ -185,11 +185,17 @@ export function attachWhatsAppRouter(
     messages,
     type,
   }: BaileysEventMap['messages.upsert']) => {
-    if (type !== 'notify') return;
+    // WhatsApp uses `append` to catch a companion device up after a brief
+    // reconnect. In separate mode, accept that only for the verified owner's
+    // private chat. Group history must stay `notify`-only so reconnecting
+    // never re-ingests older group content or re-runs extraction.
+    const acceptsOwnerAppend = config.BOT_MODE === 'separate' && type === 'append';
+    if (type !== 'notify' && !acceptsOwnerAppend) return;
     for (const message of messages) {
       const chatId = message.key.remoteJid;
       if (!chatId) continue;
       if (isJidStatusBroadcast(chatId)) {
+        if (type !== 'notify') continue;
         const author = message.key.participant;
         if (config.BOT_MODE === 'separate' && message.key.fromMe === false && author) {
           if (isOwnerChat(author)) {
@@ -212,6 +218,7 @@ export function attachWhatsAppRouter(
       if (config.BOT_MODE === 'self' && text?.startsWith(botPrefix)) continue;
 
       if (isJidGroup(chatId) && (config.BOT_MODE === 'separate' || allowedGroups.has(chatId))) {
+        if (type !== 'notify') continue;
         try {
           if (enqueueGroupMedia(message, groupNames.get(chatId) ?? null)) continue;
           if (!text) continue;
