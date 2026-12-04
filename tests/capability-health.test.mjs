@@ -4,6 +4,8 @@ import { after, test } from 'node:test';
 process.env.GEMINI_API_KEY = 'test';
 process.env.DATABASE_PATH = ':memory:';
 process.env.VU_LMS_SYNC = 'true';
+process.env.VU_STUDENT_ID = 'test-student';
+process.env.VU_PASSWORD = 'test-password';
 
 const { db } = await import('../src/db/client.ts');
 const { migrate } = await import('../src/db/migrate.ts');
