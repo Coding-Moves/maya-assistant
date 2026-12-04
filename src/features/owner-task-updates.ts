@@ -5,6 +5,7 @@ import { applyTaskUpdateDraft, discardTaskUpdateDraft, pendingTaskUpdateDraft, s
 import { openTasks, recentExpiredTasks } from '../db/repos/tasks.js';
 
 const updateLanguage = /\b(?:update|correct|change|replace|cancel|remove|save|add|deadline|deadlines|assignment|quiz|exam|apply\s+(?:all|this|that)|done)\b|اپڈیٹ|درست|ڈیڈs*لائن|کوئز|اسائنمنٹ/iu;
+const taskQuestion = /[?؟]|^\s*(?:any|what|when|which|do\s+i|is\s+there|tell\s+me|show\s+me|have\s+i)\b|\b(?:deadline|deadlines|assignment|assignments|quiz|quizzes|exam|exams)\s+(?:for|due)\s+(?:today|tomorrow|this\s+week)\b/iu;
 const applyLanguage = /^(?:yes|yeah|yep|confirm|apply|apply\s+(?:all|it|this|that)|do\s+it|haan|han|ہاں)[\s،,.!]*$/iu;
 const rejectLanguage = /^(?:no|cancel|nah|nahi|نہیں)[\s،,.!]*$/iu;
 
@@ -43,7 +44,10 @@ function preview(changes: DraftChange[]): string {
   return `${lines}\n\n${ready ? `I can apply ${ready} clear change${ready === 1 ? '' : 's'} when you reply “yes”.` : 'I need a clearer course or task name before I can change anything.'}${unclear ? ' The unclear items will not be changed.' : ''}`;
 }
 
-export function isTaskUpdateRequest(input: string): boolean { return updateLanguage.test(input); }
+/** Questions about existing work must not spend an AI task-editing call. */
+export function isTaskUpdateRequest(input: string): boolean {
+  return updateLanguage.test(input) && !taskQuestion.test(input.trim());
+}
 
 export async function stageOwnerTaskUpdate(input: string, actorJid: string, sourceRef: string | null,
   generate: typeof generateJson = generateJson): Promise<string | null> {
