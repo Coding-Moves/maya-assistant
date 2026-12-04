@@ -100,6 +100,11 @@ p { margin-top: 0; }
 .capabilities { background: #edf2e8; max-width: none; padding-left: max(2rem, calc((100vw - 1100px) / 2)); padding-right: max(2rem, calc((100vw - 1100px) / 2)); }
 .capability-grid { display: grid; gap: 2.5rem; grid-template-columns: repeat(3, 1fr); margin-top: 3rem; }
 
+.integrations { margin: auto; max-width: 1180px; padding: 6rem 2rem; }
+.integrations .section-heading > p:not(.eyebrow) { color: var(--muted); max-width: 650px; }
+.text-link { color: var(--leaf-dark); font-weight: 700; }
+.text-link:hover { color: var(--ink); }
+
 .closing { max-width: 780px; padding-bottom: 8rem; padding-top: 8rem; text-align: center; }
 .closing h2 { margin-bottom: .75rem; }
 .closing > p:not(.eyebrow) { color: var(--muted); margin: 0 auto 1.75rem; max-width: 550px; }
